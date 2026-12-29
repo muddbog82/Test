@@ -1,0 +1,1409 @@
+# Camper generator control package.
+# Requires custom_templates/generator_control.jinja.
+# Replace both notify.mobile_app_your_phone actions in script.generator_alert with your phone.
+
+input_select:
+  generator_mode:
+    name: Generator Mode
+    icon: mdi:engine
+    options: [Manual, Shore backup, Boondocking]
+  generator_status:
+    name: Generator Status
+    icon: mdi:state-machine
+    options: ["Off", Starting, Priming, Running, Stopping, Fault]
+  generator_run_reason:
+    name: Generator Run Reason
+    icon: mdi:information-outline
+    options: [None, Manual, Shore backup, Boondocking, Hot weather]
+
+input_boolean:
+  generator_quiet_hours:
+    name: Generator Quiet Hours
+    icon: mdi:weather-night
+  generator_quiet_override:
+    name: Generator Quiet Hours Override
+    icon: mdi:volume-high
+  generator_finish_during_quiet:
+    name: Let Generator Finish During Quiet Hours
+    icon: mdi:timer-sand-complete
+  generator_initialized:
+    name: Generator Defaults Applied
+    icon: mdi:check
+  generator_ready:
+    name: Generator Controller Ready
+    icon: mdi:power
+    initial: false
+
+input_datetime:
+  generator_quiet_start:
+    name: Generator Quiet Hours Start
+    has_time: true
+    has_date: false
+    icon: mdi:weather-night
+  generator_quiet_end:
+    name: Generator Quiet Hours End
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunny
+  generator_started_at:
+    name: Generator Started At
+    has_time: true
+    has_date: true
+  generator_stopped_at:
+    name: Generator Stopped At
+    has_time: true
+    has_date: true
+  generator_hot_weather_at:
+    name: Generator Hot Weather Charge At
+    has_time: true
+    has_date: true
+
+input_text:
+  generator_temperature_entity:
+    name: Generator Outside Temperature Entity
+    icon: mdi:thermometer
+    max: 255
+  generator_message:
+    name: Generator Message
+    icon: mdi:message-text-outline
+    max: 255
+
+input_number:
+  generator_attempt:
+    name: Generator Start Attempt
+    min: 0
+    max: 3
+    step: 1
+    mode: box
+  generator_shore_low:
+    name: Shore Low Voltage
+    min: 80
+    max: 115
+    step: 1
+    mode: box
+    unit_of_measurement: V
+  generator_shore_high:
+    name: Shore High Voltage
+    min: 125
+    max: 150
+    step: 1
+    mode: box
+    unit_of_measurement: V
+  generator_shore_restore_low:
+    name: Shore Restore Low Voltage
+    min: 85
+    max: 120
+    step: 1
+    mode: box
+    unit_of_measurement: V
+  generator_shore_restore_high:
+    name: Shore Restore High Voltage
+    min: 120
+    max: 145
+    step: 1
+    mode: box
+    unit_of_measurement: V
+  generator_running_voltage:
+    name: Generator Running Voltage
+    min: 50
+    max: 120
+    step: 1
+    mode: box
+    unit_of_measurement: V
+  generator_battery_low:
+    name: Battery Low Voltage
+    min: 10.5
+    max: 12.6
+    step: 0.1
+    mode: box
+    unit_of_measurement: V
+  generator_charge_minutes:
+    name: Generator Charge Time
+    min: 15
+    max: 360
+    step: 5
+    mode: box
+    unit_of_measurement: min
+  generator_max_runtime_hours:
+    name: Generator Maximum Runtime
+    min: 1
+    max: 24
+    step: 0.5
+    mode: box
+    unit_of_measurement: h
+  generator_hot_temperature:
+    name: Hot Weather Temperature
+    min: 60
+    max: 120
+    step: 1
+    mode: box
+    unit_of_measurement: "°F"
+  generator_hot_lead_minutes:
+    name: Hot Weather Charge Lead Time
+    min: 30
+    max: 360
+    step: 15
+    mode: box
+    unit_of_measurement: min
+  generator_hot_stop_minutes:
+    name: Hot Weather Early Shutdown
+    min: 0
+    max: 30
+    step: 1
+    mode: box
+    unit_of_measurement: min
+template:
+  - unique_id: generator_control_tick
+    triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+      - trigger: event
+        event_type: homeassistant_started
+      - trigger: state
+        entity_id:
+          - sensor.generator_l1_voltage
+          - sensor.generator_l2_voltage
+          - sensor.shore_l1_voltage
+          - sensor.shore_l2_voltage
+          - input_boolean.generator_quiet_hours
+          - input_boolean.generator_quiet_override
+          - input_datetime.generator_quiet_start
+          - input_datetime.generator_quiet_end
+          - input_text.generator_temperature_entity
+          - input_select.generator_mode
+    binary_sensor:
+      - default_entity_id: binary_sensor.generator_sensors_ok
+        unique_id: generator_sensors_ok
+        name: Generator Sensors Available
+        device_class: connectivity
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ g.fresh('sensor.generator_l1_voltage') == 'True' and g.fresh('sensor.generator_l2_voltage') == 'True' }}
+      - default_entity_id: binary_sensor.generator_shore_sensors_ok
+        unique_id: generator_shore_sensors_ok
+        name: Shore Power Sensors Available
+        device_class: connectivity
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ g.fresh('sensor.shore_l1_voltage') == 'True' and g.fresh('sensor.shore_l2_voltage') == 'True' }}
+      - default_entity_id: binary_sensor.generator_quiet_now
+        unique_id: generator_quiet_now
+        name: Generator Quiet Hours Active
+        icon: mdi:weather-night
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ g.quiet_active() == 'True' }}
+      - default_entity_id: binary_sensor.generator_quiet_blocking
+        unique_id: generator_quiet_blocking
+        name: Generator Quiet Hours Blocking
+        icon: mdi:sleep
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ g.quiet_active() == 'True' and is_state('input_boolean.generator_quiet_override', 'off') }}
+    sensor:
+      - default_entity_id: sensor.generator_outside_temperature
+        unique_id: generator_outside_temperature
+        name: Generator Outside Temperature
+        unit_of_measurement: "°F"
+        icon: mdi:thermometer
+        availability: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ g.outside_f() != 'none' }}
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ g.outside_f() }}
+      - default_entity_id: sensor.generator_hot_weather_phase
+        unique_id: generator_hot_weather_phase
+        name: Generator Hot Weather Phase
+        icon: mdi:sun-thermometer
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {% set t = g.outside_f() %}
+          {% set left = g.until_quiet() | int %}
+          {% set lead = (g.setting('hot_lead_minutes') | float) * 60 %}
+          {% set cut = (g.setting('hot_stop_minutes') | float) * 60 %}
+          {% set scheduled = is_state('input_boolean.generator_quiet_hours', 'on') and is_state('input_boolean.generator_quiet_override', 'off')
+             and states('input_datetime.generator_quiet_start') != states('input_datetime.generator_quiet_end') and g.quiet_active() != 'True' %}
+          {% set hot = is_number(t) and t | float >= (g.setting('hot_temperature') | float) %}
+          {% set latched = is_state('input_select.generator_run_reason', 'Hot weather') or g.since('input_datetime.generator_hot_weather_at') | float <= lead %}
+          {% if not scheduled or not is_state('input_select.generator_mode', 'Boondocking') or not (hot or latched) %}idle
+          {% elif left <= cut %}cutoff
+          {% elif left <= lead %}window
+          {% else %}idle
+          {% endif %}
+
+  - binary_sensor:
+      - default_entity_id: binary_sensor.generator_voltage_present
+        unique_id: generator_voltage_present
+        name: Generator Voltage Present
+        device_class: power
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ (g.leg('sensor.generator_l1_voltage') | float) >= (g.setting('running_voltage') | float) or (g.leg('sensor.generator_l2_voltage') | float) >= (g.setting('running_voltage') | float) }}
+      - default_entity_id: binary_sensor.generator_running
+        unique_id: generator_running
+        name: Generator Running
+        device_class: running
+        delay_on: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('running_debounce') | float }}"
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_state('binary_sensor.generator_voltage_present', 'on') }}
+      - default_entity_id: binary_sensor.generator_voltage_lost
+        unique_id: generator_voltage_lost
+        name: Generator Voltage Lost
+        delay_on: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('lost_debounce') | float }}"
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_state('binary_sensor.generator_sensors_ok', 'on') and is_state('binary_sensor.generator_voltage_present', 'off') }}
+      - default_entity_id: binary_sensor.generator_one_leg
+        unique_id: generator_one_leg
+        name: Generator One Leg Only
+        device_class: problem
+        delay_on: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('one_leg_debounce') | float }}"
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_state('binary_sensor.generator_sensors_ok', 'on') and (((g.leg('sensor.generator_l1_voltage') | float) >= (g.setting('running_voltage') | float)) != ((g.leg('sensor.generator_l2_voltage') | float) >= (g.setting('running_voltage') | float))) }}
+      - default_entity_id: binary_sensor.generator_shore_unsafe
+        unique_id: generator_shore_unsafe
+        name: Shore Power Unsafe
+        device_class: problem
+        delay_on: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('shore_unsafe_debounce') | float }}"
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {% set l1 = (g.leg('sensor.shore_l1_voltage') | float) %}{% set l2 = (g.leg('sensor.shore_l2_voltage') | float) %}
+          {% set lo = (g.setting('shore_low') | float) %}{% set hi = (g.setting('shore_high') | float) %}
+          {{ is_state('binary_sensor.generator_shore_sensors_ok', 'on') and (l1 < lo or l1 > hi or l2 < lo or l2 > hi) }}
+      - default_entity_id: binary_sensor.generator_shore_restored
+        unique_id: generator_shore_restored
+        name: Shore Power Restored
+        icon: mdi:transmission-tower
+        delay_on: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('shore_restored_debounce') | float }}"
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {% set l1 = (g.leg('sensor.shore_l1_voltage') | float) %}{% set l2 = (g.leg('sensor.shore_l2_voltage') | float) %}
+          {% set lo = (g.setting('shore_restore_low') | float) %}{% set hi = (g.setting('shore_restore_high') | float) %}
+          {{ is_state('binary_sensor.generator_shore_sensors_ok', 'on') and lo <= l1 <= hi and lo <= l2 <= hi }}
+      - default_entity_id: binary_sensor.generator_shore_absent
+        unique_id: generator_shore_absent
+        name: Shore Power Absent
+        icon: mdi:power-plug-off
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_state('binary_sensor.generator_shore_sensors_ok', 'on') and (g.leg('sensor.shore_l1_voltage') | float) < (g.setting('shore_low') | float) and (g.leg('sensor.shore_l2_voltage') | float) < (g.setting('shore_low') | float) }}
+      - default_entity_id: binary_sensor.generator_battery_ok
+        unique_id: generator_battery_ok
+        name: Battery Sensor Available
+        device_class: connectivity
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_number(states('sensor.main_board_battery_voltage')) }}
+      - default_entity_id: binary_sensor.generator_battery_low
+        unique_id: generator_battery_low
+        name: Battery Low
+        device_class: battery
+        delay_on: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('battery_debounce') | float }}"
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_number(states('sensor.main_board_battery_voltage')) and states('sensor.main_board_battery_voltage') | float < (g.setting('battery_low') | float) }}
+      - default_entity_id: binary_sensor.generator_hot_weather
+        unique_id: generator_hot_weather
+        name: Hot Weather
+        device_class: heat
+        state: >-
+          {% import 'generator_control.jinja' as g with context %}
+          {{ is_number(g.outside_f()) and g.outside_f() | float >= (g.setting('hot_temperature') | float) }}
+
+script:
+  generator_alert:
+    alias: Generator Alert
+    icon: mdi:bell-alert
+    mode: queued
+    fields:
+      title:
+        description: Alert title
+        required: true
+      message:
+        description: Alert text
+        required: true
+      critical:
+        description: Send as a critical notification
+        default: false
+    sequence:
+      - action: persistent_notification.create
+        continue_on_error: true
+        data:
+          notification_id: generator_alert
+          title: "{{ title }}"
+          message: "{{ message }}"
+      - if:
+          - condition: template
+            value_template: "{{ critical | default(false) | bool }}"
+        then:
+          - action: notify.mobile_app_your_phone
+            continue_on_error: true
+            data:
+              title: "{{ title }}"
+              message: "{{ message }}"
+              data:
+                ttl: 0
+                priority: high
+                channel: alarm_stream
+                push:
+                  sound:
+                    name: default
+                    critical: 1
+                    volume: 1.0
+        else:
+          - action: notify.mobile_app_your_phone
+            continue_on_error: true
+            data:
+              title: "{{ title }}"
+              message: "{{ message }}"
+      # Optional SMS: uncomment and fill in once an SMS service is set up.
+      # - action: notify.twilio_sms
+      #   continue_on_error: true
+      #   data:
+      #     target: "+15555550100"
+      #     message: "{{ title }}: {{ message }}"
+
+  generator_start:
+    alias: Start Generator
+    icon: mdi:engine
+    mode: single
+    max_exceeded: silent
+    fields:
+      reason:
+        description: Why the generator is starting
+        default: Manual
+    variables:
+      reason: "{{ reason | default('Manual') }}"
+    sequence:
+      - if:
+          - condition: template
+            value_template: >-
+              {% import 'generator_control.jinja' as g with context %}
+              {{ not is_state('input_boolean.generator_ready','on') or is_state('script.generator_stop','on') or states('input_select.generator_status') in ['Starting','Priming','Running','Stopping'] or is_state('binary_sensor.generator_voltage_present','on') or states('switch.generator_start') not in ['on','off'] or states('switch.generator_prime') not in ['on','off'] or not is_state('binary_sensor.generator_sensors_ok','on') or (reason != 'Manual' and (is_state('input_select.generator_status','Fault') or is_state('binary_sensor.generator_quiet_blocking','on'))) }}
+        then:
+          - if:
+              - condition: template
+                value_template: >-
+                  {% import 'generator_control.jinja' as g with context %}
+                  {{ reason == 'Manual' and is_state('input_boolean.generator_ready','on') and states('input_select.generator_status') in ['Off','Fault'] and not is_state('binary_sensor.generator_voltage_present','on') }}
+            then:
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Cannot start: a generator sensor or relay is unavailable."}
+          - stop: "start refused"
+      - action: input_select.select_option
+        target: {entity_id: input_select.generator_status}
+        data: {option: "Starting"}
+      - action: input_select.select_option
+        target: {entity_id: input_select.generator_run_reason}
+        data: {option: "{{ reason }}"}
+      - action: input_text.set_value
+        target: {entity_id: input_text.generator_message}
+        data: {value: "Starting generator."}
+      - repeat:
+          count: 3
+          sequence:
+            - if:
+                - condition: template
+                  value_template: >-
+                    {% import 'generator_control.jinja' as g with context %}
+                    {{ not is_state('binary_sensor.generator_running','on') }}
+              then:
+                - action: input_number.set_value
+                  target: {entity_id: input_number.generator_attempt}
+                  data: {value: "{{ repeat.index }}"}
+            - if:
+                - condition: template
+                  value_template: >-
+                    {% import 'generator_control.jinja' as g with context %}
+                    {{ repeat.index > 1 }}
+              then:
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ is_state('binary_sensor.generator_voltage_present','on') and not is_state('binary_sensor.generator_running','on') }}
+                  then:
+                    - wait_template: "{{ is_state('binary_sensor.generator_running', 'on') }}"
+                      timeout:
+                        seconds: "{% import 'generator_control.jinja' as g with context %}{{ (g.timing('running_debounce') | float) + 1 }}"
+                      continue_on_timeout: true
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ not is_state('binary_sensor.generator_running','on') and is_state('binary_sensor.generator_sensors_ok', 'off') }}
+                  then:
+                    - action: switch.turn_off
+                      target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                      continue_on_error: true
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_mode}
+                      data: {option: "Manual"}
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_status}
+                      data: {option: "Off"}
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_run_reason}
+                      data: {option: "None"}
+                    - action: input_number.set_value
+                      target: {entity_id: input_number.generator_attempt}
+                      data: {value: "0"}
+                    - action: input_text.set_value
+                      target: {entity_id: input_text.generator_message}
+                      data: {value: "Start cancelled: generator voltage sensor unavailable."}
+                    - action: script.turn_on
+                      target: {entity_id: script.generator_alert}
+                      data:
+                        variables:
+                          title: "Generator start cancelled"
+                          message: "A generator voltage sensor became unavailable during the start sequence. Automatic mode is off."
+                          critical: false
+                    - stop: "sensor unavailable"
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ not is_state('binary_sensor.generator_running','on') and ((reason != 'Manual' and g.quiet_active() == 'True' and is_state('input_boolean.generator_quiet_override', 'off')) or ((reason != 'Manual' and is_state('binary_sensor.generator_shore_sensors_ok','off')) or (reason == 'Shore backup' and not is_state('input_select.generator_mode', 'Shore backup')) or (reason in ['Boondocking', 'Hot weather'] and not is_state('input_select.generator_mode', 'Boondocking')) or (reason == 'Hot weather' and is_state('sensor.generator_hot_weather_phase', 'cutoff')))) }}
+                  then:
+                    - action: switch.turn_off
+                      target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                      continue_on_error: true
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_status}
+                      data: {option: "Off"}
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_run_reason}
+                      data: {option: "None"}
+                    - action: input_number.set_value
+                      target: {entity_id: input_number.generator_attempt}
+                      data: {value: "0"}
+                    - action: input_text.set_value
+                      target: {entity_id: input_text.generator_message}
+                      data: {value: "Automatic start cancelled: quiet hours, a mode change, or a sensor outage."}
+                    - stop: "cancelled"
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ not is_state('binary_sensor.generator_running','on') }}
+                  then:
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_status}
+                      data: {option: "Priming"}
+                    - action: input_text.set_value
+                      target: {entity_id: input_text.generator_message}
+                      data: {value: "Priming before attempt {{ repeat.index }} of 3."}
+                    - action: switch.turn_off
+                      target: {entity_id: switch.generator_start}
+                      continue_on_error: true
+                    - action: switch.turn_on
+                      target: {entity_id: switch.generator_prime}
+                      continue_on_error: true
+                    - delay:
+                        seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('prime_pulse') | float }}"
+                    - action: switch.turn_off
+                      target: {entity_id: switch.generator_prime}
+                      continue_on_error: true
+                    - wait_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ is_state('binary_sensor.generator_running', 'on') or is_state('binary_sensor.generator_sensors_ok', 'off') or (reason != 'Manual' and g.quiet_active() == 'True' and is_state('input_boolean.generator_quiet_override', 'off')) or ((reason != 'Manual' and is_state('binary_sensor.generator_shore_sensors_ok','off')) or (reason == 'Shore backup' and not is_state('input_select.generator_mode', 'Shore backup')) or (reason in ['Boondocking', 'Hot weather'] and not is_state('input_select.generator_mode', 'Boondocking')) or (reason == 'Hot weather' and is_state('sensor.generator_hot_weather_phase', 'cutoff'))) }}
+                      timeout:
+                        seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('prime_wait') | float }}"
+                      continue_on_timeout: true
+                    - if:
+                        - condition: template
+                          value_template: >-
+                            {% import 'generator_control.jinja' as g with context %}
+                            {{ is_state('binary_sensor.generator_voltage_present','on') and not is_state('binary_sensor.generator_running','on') }}
+                      then:
+                        - wait_template: "{{ is_state('binary_sensor.generator_running', 'on') }}"
+                          timeout:
+                            seconds: "{% import 'generator_control.jinja' as g with context %}{{ (g.timing('running_debounce') | float) + 1 }}"
+                          continue_on_timeout: true
+                    - if:
+                        - condition: template
+                          value_template: >-
+                            {% import 'generator_control.jinja' as g with context %}
+                            {{ not is_state('binary_sensor.generator_running','on') and is_state('binary_sensor.generator_sensors_ok', 'off') }}
+                      then:
+                        - action: switch.turn_off
+                          target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                          continue_on_error: true
+                        - action: input_select.select_option
+                          target: {entity_id: input_select.generator_mode}
+                          data: {option: "Manual"}
+                        - action: input_select.select_option
+                          target: {entity_id: input_select.generator_status}
+                          data: {option: "Off"}
+                        - action: input_select.select_option
+                          target: {entity_id: input_select.generator_run_reason}
+                          data: {option: "None"}
+                        - action: input_number.set_value
+                          target: {entity_id: input_number.generator_attempt}
+                          data: {value: "0"}
+                        - action: input_text.set_value
+                          target: {entity_id: input_text.generator_message}
+                          data: {value: "Start cancelled: generator voltage sensor unavailable."}
+                        - action: script.turn_on
+                          target: {entity_id: script.generator_alert}
+                          data:
+                            variables:
+                              title: "Generator start cancelled"
+                              message: "A generator voltage sensor became unavailable during the start sequence. Automatic mode is off."
+                              critical: false
+                        - stop: "sensor unavailable"
+                    - if:
+                        - condition: template
+                          value_template: >-
+                            {% import 'generator_control.jinja' as g with context %}
+                            {{ not is_state('binary_sensor.generator_running','on') and ((reason != 'Manual' and g.quiet_active() == 'True' and is_state('input_boolean.generator_quiet_override', 'off')) or ((reason != 'Manual' and is_state('binary_sensor.generator_shore_sensors_ok','off')) or (reason == 'Shore backup' and not is_state('input_select.generator_mode', 'Shore backup')) or (reason in ['Boondocking', 'Hot weather'] and not is_state('input_select.generator_mode', 'Boondocking')) or (reason == 'Hot weather' and is_state('sensor.generator_hot_weather_phase', 'cutoff')))) }}
+                      then:
+                        - action: switch.turn_off
+                          target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                          continue_on_error: true
+                        - action: input_select.select_option
+                          target: {entity_id: input_select.generator_status}
+                          data: {option: "Off"}
+                        - action: input_select.select_option
+                          target: {entity_id: input_select.generator_run_reason}
+                          data: {option: "None"}
+                        - action: input_number.set_value
+                          target: {entity_id: input_number.generator_attempt}
+                          data: {value: "0"}
+                        - action: input_text.set_value
+                          target: {entity_id: input_text.generator_message}
+                          data: {value: "Automatic start cancelled: quiet hours, a mode change, or a sensor outage."}
+                        - stop: "cancelled"
+            - if:
+                - condition: template
+                  value_template: >-
+                    {% import 'generator_control.jinja' as g with context %}
+                    {{ not is_state('binary_sensor.generator_running','on') }}
+              then:
+                - action: input_select.select_option
+                  target: {entity_id: input_select.generator_status}
+                  data: {option: "Starting"}
+                - action: input_text.set_value
+                  target: {entity_id: input_text.generator_message}
+                  data: {value: "Start attempt {{ repeat.index }} of 3."}
+                - action: switch.turn_off
+                  target: {entity_id: switch.generator_prime}
+                  continue_on_error: true
+                - action: switch.turn_on
+                  target: {entity_id: switch.generator_start}
+                  continue_on_error: true
+                - delay:
+                    seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('start_pulse') | float }}"
+                - action: switch.turn_off
+                  target: {entity_id: switch.generator_start}
+                  continue_on_error: true
+                - wait_template: >-
+                    {% import 'generator_control.jinja' as g with context %}
+                    {{ is_state('binary_sensor.generator_running', 'on') or is_state('binary_sensor.generator_sensors_ok', 'off') or (reason != 'Manual' and g.quiet_active() == 'True' and is_state('input_boolean.generator_quiet_override', 'off')) or ((reason != 'Manual' and is_state('binary_sensor.generator_shore_sensors_ok','off')) or (reason == 'Shore backup' and not is_state('input_select.generator_mode', 'Shore backup')) or (reason in ['Boondocking', 'Hot weather'] and not is_state('input_select.generator_mode', 'Boondocking')) or (reason == 'Hot weather' and is_state('sensor.generator_hot_weather_phase', 'cutoff'))) }}
+                  timeout:
+                    seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('start_wait') | float }}"
+                  continue_on_timeout: true
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ is_state('binary_sensor.generator_voltage_present','on') and not is_state('binary_sensor.generator_running','on') }}
+                  then:
+                    - wait_template: "{{ is_state('binary_sensor.generator_running', 'on') }}"
+                      timeout:
+                        seconds: "{% import 'generator_control.jinja' as g with context %}{{ (g.timing('running_debounce') | float) + 1 }}"
+                      continue_on_timeout: true
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ not is_state('binary_sensor.generator_running','on') and is_state('binary_sensor.generator_sensors_ok', 'off') }}
+                  then:
+                    - action: switch.turn_off
+                      target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                      continue_on_error: true
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_mode}
+                      data: {option: "Manual"}
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_status}
+                      data: {option: "Off"}
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_run_reason}
+                      data: {option: "None"}
+                    - action: input_number.set_value
+                      target: {entity_id: input_number.generator_attempt}
+                      data: {value: "0"}
+                    - action: input_text.set_value
+                      target: {entity_id: input_text.generator_message}
+                      data: {value: "Start cancelled: generator voltage sensor unavailable."}
+                    - action: script.turn_on
+                      target: {entity_id: script.generator_alert}
+                      data:
+                        variables:
+                          title: "Generator start cancelled"
+                          message: "A generator voltage sensor became unavailable during the start sequence. Automatic mode is off."
+                          critical: false
+                    - stop: "sensor unavailable"
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {% import 'generator_control.jinja' as g with context %}
+                        {{ not is_state('binary_sensor.generator_running','on') and ((reason != 'Manual' and g.quiet_active() == 'True' and is_state('input_boolean.generator_quiet_override', 'off')) or ((reason != 'Manual' and is_state('binary_sensor.generator_shore_sensors_ok','off')) or (reason == 'Shore backup' and not is_state('input_select.generator_mode', 'Shore backup')) or (reason in ['Boondocking', 'Hot weather'] and not is_state('input_select.generator_mode', 'Boondocking')) or (reason == 'Hot weather' and is_state('sensor.generator_hot_weather_phase', 'cutoff')))) }}
+                  then:
+                    - action: switch.turn_off
+                      target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                      continue_on_error: true
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_status}
+                      data: {option: "Off"}
+                    - action: input_select.select_option
+                      target: {entity_id: input_select.generator_run_reason}
+                      data: {option: "None"}
+                    - action: input_number.set_value
+                      target: {entity_id: input_number.generator_attempt}
+                      data: {value: "0"}
+                    - action: input_text.set_value
+                      target: {entity_id: input_text.generator_message}
+                      data: {value: "Automatic start cancelled: quiet hours, a mode change, or a sensor outage."}
+                    - stop: "cancelled"
+      - if:
+          - condition: state
+            entity_id: binary_sensor.generator_running
+            state: "on"
+        then:
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_status}
+            data: {option: "Running"}
+          - action: input_datetime.set_datetime
+            target: {entity_id: input_datetime.generator_started_at}
+            data: {timestamp: "{{ as_timestamp(now()) }}"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.generator_message}
+            data: {value: "Generator is running."}
+        else:
+          - action: switch.turn_off
+            target: {entity_id: [switch.generator_start, switch.generator_prime]}
+            continue_on_error: true
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_mode}
+            data: {option: "Manual"}
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_status}
+            data: {option: "Fault"}
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_run_reason}
+            data: {option: "None"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.generator_message}
+            data: {value: "Generator failed to start after 3 attempts."}
+          - action: script.turn_on
+            target: {entity_id: script.generator_alert}
+            data:
+              variables:
+                title: "Generator failed to start"
+                message: "The generator did not start after 3 attempts. Automatic mode has been turned off."
+                critical: true
+
+  generator_stop:
+    alias: Stop Generator
+    icon: mdi:engine-off
+    mode: single
+    max_exceeded: silent
+    fields:
+      manual:
+        description: Whether a person pressed Stop
+        default: true
+      note:
+        description: Message shown after stopping
+        default: Generator stopped.
+    variables:
+      manual: "{{ manual | default(true) | bool }}"
+      note: "{{ note | default('Generator stopped.') }}"
+      previous: "{{ states('input_select.generator_status') }}"
+    sequence:
+      - if:
+          - condition: template
+            value_template: >-
+              {% import 'generator_control.jinja' as g with context %}
+              {{ manual }}
+        then:
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_mode}
+            data: {option: "Manual"}
+      - action: script.turn_off
+        target: {entity_id: script.generator_start}
+      - action: switch.turn_off
+        target: {entity_id: [switch.generator_start, switch.generator_prime]}
+        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: >-
+              {% import 'generator_control.jinja' as g with context %}
+              {{ is_state('binary_sensor.generator_voltage_present','on') or previous in ['Starting','Running','Priming'] }}
+        then:
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_status}
+            data: {option: "Stopping"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.generator_message}
+            data: {value: "Stopping generator."}
+          - action: switch.turn_off
+            target: {entity_id: switch.generator_start}
+            continue_on_error: true
+          - action: switch.turn_on
+            target: {entity_id: switch.generator_prime}
+            continue_on_error: true
+          - delay:
+              seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('stop_pulse') | float }}"
+          - action: switch.turn_off
+            target: {entity_id: switch.generator_prime}
+            continue_on_error: true
+          - wait_template: "{{ is_state('binary_sensor.generator_voltage_present', 'off') }}"
+            timeout:
+              seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('stop_wait') | float }}"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: >-
+                  {% import 'generator_control.jinja' as g with context %}
+                  {{ is_state('binary_sensor.generator_voltage_present','on') }}
+            then:
+              - action: switch.turn_off
+                target: {entity_id: switch.generator_start}
+                continue_on_error: true
+              - action: switch.turn_on
+                target: {entity_id: switch.generator_prime}
+                continue_on_error: true
+              - delay:
+                  seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('stop_pulse') | float }}"
+              - action: switch.turn_off
+                target: {entity_id: switch.generator_prime}
+                continue_on_error: true
+              - wait_template: "{{ is_state('binary_sensor.generator_voltage_present', 'off') }}"
+                timeout:
+                  seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('stop_wait') | float }}"
+                continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: >-
+                  {% import 'generator_control.jinja' as g with context %}
+                  {{ is_state('binary_sensor.generator_voltage_present','on') }}
+            then:
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_mode}
+                data: {option: "Manual"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_status}
+                data: {option: "Fault"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Generator failed to stop."}
+              - action: script.turn_on
+                target: {entity_id: script.generator_alert}
+                data:
+                  variables:
+                    title: "Generator failed to stop"
+                    message: "The generator is still producing voltage after two stop attempts. Check it now. Automatic mode has been turned off."
+                    critical: true
+              - stop: "stop failed"
+          - action: input_datetime.set_datetime
+            target: {entity_id: input_datetime.generator_stopped_at}
+            data: {timestamp: "{{ as_timestamp(now()) }}"}
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_status}
+            data: {option: "Off"}
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_run_reason}
+            data: {option: "None"}
+          - action: input_number.set_value
+            target: {entity_id: input_number.generator_attempt}
+            data: {value: "0"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.generator_message}
+            data: {value: "{{ note }}"}
+
+  generator_clear_fault:
+    alias: Clear Generator Fault
+    icon: mdi:eraser
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_select.generator_status
+        state: Fault
+      - if:
+          - condition: template
+            value_template: >-
+              {% import 'generator_control.jinja' as g with context %}
+              {{ is_state('binary_sensor.generator_voltage_present','on') }}
+        then:
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_status}
+            data: {option: "Running"}
+          - if:
+              - condition: template
+                value_template: >-
+                  {% import 'generator_control.jinja' as g with context %}
+                  {{ is_state('input_select.generator_run_reason','None') }}
+            then:
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_run_reason}
+                data: {option: "Manual"}
+              - action: input_datetime.set_datetime
+                target: {entity_id: input_datetime.generator_started_at}
+                data: {timestamp: "{{ as_timestamp(now()) }}"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.generator_message}
+            data: {value: "Generator is running."}
+        else:
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_status}
+            data: {option: "Off"}
+          - action: input_select.select_option
+            target: {entity_id: input_select.generator_run_reason}
+            data: {option: "None"}
+          - action: input_text.set_value
+            target: {entity_id: input_text.generator_message}
+            data: {value: "Fault cleared."}
+      - action: input_number.set_value
+        target: {entity_id: input_number.generator_attempt}
+        data: {value: "0"}
+
+automation:
+  - id: generator_startup
+    alias: Generator Controller Startup
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - if:
+          - condition: state
+            entity_id: input_boolean.generator_initialized
+            state: "off"
+        then:
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_attempt}
+              data: {value: 0}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_shore_low}
+              data: {value: 104}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_shore_high}
+              data: {value: 132}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_shore_restore_low}
+              data: {value: 108}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_shore_restore_high}
+              data: {value: 128}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_running_voltage}
+              data: {value: 100}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_battery_low}
+              data: {value: 11.5}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_charge_minutes}
+              data: {value: 90}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_max_runtime_hours}
+              data: {value: 12}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_hot_temperature}
+              data: {value: 85}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_hot_lead_minutes}
+              data: {value: 120}
+            - action: input_number.set_value
+              target: {entity_id: input_number.generator_hot_stop_minutes}
+              data: {value: 2}
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_quiet_start}
+              data: {time: "22:00:00"}
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_quiet_end}
+              data: {time: "07:00:00"}
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_started_at}
+              data: {timestamp: "0"}
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_stopped_at}
+              data: {timestamp: "0"}
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_hot_weather_at}
+              data: {timestamp: "0"}
+            - action: input_text.set_value
+              target: {entity_id: input_text.generator_temperature_entity}
+              data: {value: weather.forecast_home}
+            - action: input_text.set_value
+              target: {entity_id: input_text.generator_message}
+              data: {value: "Generator controller ready."}
+            - action: input_boolean.turn_on
+              target: {entity_id: [input_boolean.generator_quiet_hours, input_boolean.generator_initialized]}
+      - wait_template: "{{ states('switch.generator_start') in ['on','off'] and states('switch.generator_prime') in ['on','off'] and is_state('binary_sensor.generator_sensors_ok','on') }}"
+        timeout:
+          seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('restart_wait') | float }}"
+        continue_on_timeout: true
+      - action: switch.turn_off
+        target: {entity_id: [switch.generator_start, switch.generator_prime]}
+        continue_on_error: true
+      - variables:
+          previous: "{{ states('input_select.generator_status') }}"
+      - if:
+          - condition: state
+            entity_id: binary_sensor.generator_voltage_present
+            state: "on"
+        then:
+          - wait_template: "{{ is_state('binary_sensor.generator_running','on') or is_state('binary_sensor.generator_voltage_present','off') }}"
+            timeout:
+              seconds: "{% import 'generator_control.jinja' as g with context %}{{ (g.timing('running_debounce') | float) + 1 }}"
+            continue_on_timeout: true
+      - choose:
+          - conditions: "{{ previous == 'Fault' }}"
+            sequence:
+              - delay: 0
+          - conditions: "{{ is_state('binary_sensor.generator_running','on') }}"
+            sequence:
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {% import 'generator_control.jinja' as g with context %}
+                      {{ previous in ['Starting','Priming'] or is_state('input_select.generator_run_reason','None') }}
+                then:
+                  - action: input_datetime.set_datetime
+                    target: {entity_id: input_datetime.generator_started_at}
+                    data: {timestamp: "{{ as_timestamp(now()) }}"}
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {% import 'generator_control.jinja' as g with context %}
+                          {{ is_state('input_select.generator_run_reason','None') }}
+                    then:
+                      - action: input_select.select_option
+                        target: {entity_id: input_select.generator_run_reason}
+                        data: {option: "Manual"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_status}
+                data: {option: "Running"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Generator is running."}
+          - conditions: "{{ previous in ['Starting','Priming','Stopping'] }}"
+            sequence:
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_mode}
+                data: {option: "Manual"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_status}
+                data: {option: "Off"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_run_reason}
+                data: {option: "None"}
+              - action: input_number.set_value
+                target: {entity_id: input_number.generator_attempt}
+                data: {value: "0"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Home Assistant restarted during a generator sequence. Automatic mode is off."}
+              - action: script.turn_on
+                target: {entity_id: script.generator_alert}
+                data:
+                  variables:
+                    title: "Generator sequence interrupted"
+                    message: "Home Assistant restarted during a generator start or stop sequence. Automatic mode has been turned off."
+                    critical: false
+          - conditions: "{{ previous == 'Running' }}"
+            sequence:
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {% import 'generator_control.jinja' as g with context %}
+                      {{ is_state('binary_sensor.generator_sensors_ok','on') }}
+                then:
+                  - action: input_select.select_option
+                    target: {entity_id: input_select.generator_status}
+                    data: {option: "Off"}
+                  - action: input_select.select_option
+                    target: {entity_id: input_select.generator_run_reason}
+                    data: {option: "None"}
+                  - action: input_datetime.set_datetime
+                    target: {entity_id: input_datetime.generator_stopped_at}
+                    data: {timestamp: "{{ as_timestamp(now()) }}"}
+                  - action: input_text.set_value
+                    target: {entity_id: input_text.generator_message}
+                    data: {value: "Generator was off after a restart."}
+                else:
+                  - action: input_text.set_value
+                    target: {entity_id: input_text.generator_message}
+                    data: {value: "Generator status unknown: voltage sensor unavailable."}
+      - action: input_boolean.turn_on
+        target: {entity_id: input_boolean.generator_ready}
+
+  - id: generator_controller
+    alias: Generator Controller
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+      - trigger: state
+        entity_id:
+          - input_select.generator_mode
+          - binary_sensor.generator_shore_unsafe
+          - binary_sensor.generator_shore_restored
+          - binary_sensor.generator_battery_low
+          - binary_sensor.generator_running
+          - binary_sensor.generator_voltage_lost
+          - binary_sensor.generator_quiet_blocking
+          - sensor.generator_hot_weather_phase
+    conditions:
+      - condition: state
+        entity_id: input_boolean.generator_ready
+        state: "on"
+    variables:
+      decision: >-
+        {% import 'generator_control.jinja' as g with context %}
+        {% set status = states('input_select.generator_status') %}
+        {% set mode = states('input_select.generator_mode') %}
+        {% set reason = states('input_select.generator_run_reason') %}
+        {% set runtime = g.since('input_datetime.generator_started_at') | float %}
+        {% set rest = g.since('input_datetime.generator_stopped_at') | float %}
+        {% set phase = states('sensor.generator_hot_weather_phase') %}
+        {% set left = g.until_quiet() | int %}
+        {% set cut = (g.setting('hot_stop_minutes') | float) * 60 %}
+        {% set can_start = status == 'Off' and is_state('binary_sensor.generator_sensors_ok', 'on')
+           and is_state('binary_sensor.generator_voltage_present', 'off') and is_state('binary_sensor.generator_quiet_blocking', 'off')
+           and is_state('script.generator_start', 'off') and is_state('script.generator_stop', 'off')
+           and states('switch.generator_start') == 'off' and states('switch.generator_prime') == 'off' %}
+        {% if is_state('script.generator_start', 'on') or is_state('script.generator_stop', 'on') %}none
+        {% elif status in ['Starting', 'Priming', 'Stopping'] and (now() - states.input_select.generator_status.last_changed).total_seconds() > 10 %}orphan
+        {% elif status == 'Off' and is_state('binary_sensor.generator_running', 'on') %}adopt
+        {% elif status == 'Running' and is_state('binary_sensor.generator_voltage_lost', 'on') %}lost
+        {% elif status == 'Running' and reason in ['Shore backup', 'Boondocking', 'Hot weather'] %}
+        {% if runtime >= (g.setting('max_runtime_hours') | float) * 3600 %}stop_max
+        {% elif phase == 'cutoff' %}stop_hot
+        {% elif is_state('binary_sensor.generator_quiet_blocking', 'on') and is_state('input_boolean.generator_finish_during_quiet', 'off') %}stop_quiet
+        {% elif reason == 'Shore backup' and runtime >= (g.timing('min_runtime') | float) and is_state('binary_sensor.generator_shore_restored', 'on') %}stop_shore
+        {% elif reason == 'Boondocking' and phase == 'window' and is_state('binary_sensor.generator_hot_weather', 'on')
+           and g.since('input_datetime.generator_hot_weather_at') | float >= (g.timing('hot_weather_latch') | float) %}extend_hot
+        {% elif reason == 'Boondocking' and runtime >= (g.setting('charge_minutes') | float) * 60 %}stop_charge
+        {% elif reason == 'Hot weather' and phase != 'window' and not is_state('binary_sensor.generator_quiet_blocking', 'on') %}stop_hot
+        {% elif reason == 'Hot weather' and is_state('binary_sensor.generator_quiet_blocking', 'on') and runtime >= (g.setting('charge_minutes') | float) * 60 %}stop_charge
+        {% else %}none{% endif %}
+        {% elif can_start and mode == 'Shore backup' and is_state('binary_sensor.generator_shore_unsafe', 'on') %}start_shore
+        {% elif can_start and mode == 'Boondocking' and is_state('binary_sensor.generator_shore_absent', 'on') and phase != 'cutoff' %}
+        {% if phase == 'window' and is_state('binary_sensor.generator_hot_weather', 'on') and left - cut >= (g.timing('hot_weather_min_window') | float)
+           and g.since('input_datetime.generator_hot_weather_at') | float >= (g.timing('hot_weather_latch') | float) %}start_hot
+        {% elif is_state('binary_sensor.generator_battery_low', 'on') and rest >= (g.timing('battery_cooldown') | float) %}start_battery
+        {% else %}none{% endif %}
+        {% else %}none{% endif %}
+    actions:
+      - choose:
+          - conditions: "{{ decision == 'orphan' }}"
+            sequence:
+              - action: switch.turn_off
+                target: {entity_id: [switch.generator_start, switch.generator_prime]}
+                continue_on_error: true
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_mode}
+                data: {option: "Manual"}
+              - action: input_number.set_value
+                target: {entity_id: input_number.generator_attempt}
+                data: {value: "0"}
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {% import 'generator_control.jinja' as g with context %}
+                      {{ is_state('binary_sensor.generator_voltage_present','on') }}
+                then:
+                  - action: input_select.select_option
+                    target: {entity_id: input_select.generator_status}
+                    data: {option: "Running"}
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {% import 'generator_control.jinja' as g with context %}
+                          {{ is_state('input_select.generator_run_reason','None') }}
+                    then:
+                      - action: input_select.select_option
+                        target: {entity_id: input_select.generator_run_reason}
+                        data: {option: "Manual"}
+                else:
+                  - action: input_select.select_option
+                    target: {entity_id: input_select.generator_status}
+                    data: {option: "Off"}
+                  - action: input_select.select_option
+                    target: {entity_id: input_select.generator_run_reason}
+                    data: {option: "None"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "A generator sequence was interrupted. Automatic mode is off."}
+              - action: script.turn_on
+                target: {entity_id: script.generator_alert}
+                data:
+                  variables:
+                    title: "Generator sequence interrupted"
+                    message: "A generator start or stop sequence ended unexpectedly. Automatic mode has been turned off."
+                    critical: false
+          - conditions: "{{ decision == 'adopt' }}"
+            sequence:
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_run_reason}
+                data: {option: "Manual"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_status}
+                data: {option: "Running"}
+              - action: input_datetime.set_datetime
+                target: {entity_id: input_datetime.generator_started_at}
+                data: {timestamp: "{{ as_timestamp(now()) }}"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Generator is running."}
+          - conditions: "{{ decision == 'lost' }}"
+            sequence:
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_mode}
+                data: {option: "Manual"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_status}
+                data: {option: "Off"}
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_run_reason}
+                data: {option: "None"}
+              - action: input_datetime.set_datetime
+                target: {entity_id: input_datetime.generator_stopped_at}
+                data: {timestamp: "{{ as_timestamp(now()) }}"}
+              - action: input_number.set_value
+                target: {entity_id: input_number.generator_attempt}
+                data: {value: "0"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Generator shut down unexpectedly."}
+              - action: script.turn_on
+                target: {entity_id: script.generator_alert}
+                data:
+                  variables:
+                    title: "Generator shut down unexpectedly"
+                    message: "Both generator legs lost voltage during a run. Automatic mode has been turned off."
+                    critical: false
+          - conditions: "{{ decision == 'stop_max' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_stop}
+                data:
+                  variables:
+                    manual: false
+                    note: "Stopped at the maximum runtime."
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_mode}
+                data: {option: "Manual"}
+              - action: script.turn_on
+                target: {entity_id: script.generator_alert}
+                data:
+                  variables:
+                    title: "Generator reached maximum runtime"
+                    message: "The generator reached its maximum runtime and is being stopped. Automatic mode has been turned off."
+                    critical: false
+          - conditions: "{{ decision == 'stop_hot' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_stop}
+                data:
+                  variables:
+                    manual: false
+                    note: "Stopped before quiet hours."
+          - conditions: "{{ decision == 'stop_quiet' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_stop}
+                data:
+                  variables:
+                    manual: false
+                    note: "Stopped for quiet hours."
+          - conditions: "{{ decision == 'stop_shore' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_stop}
+                data:
+                  variables:
+                    manual: false
+                    note: "Shore power is back. Generator stopped."
+          - conditions: "{{ decision == 'stop_charge' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_stop}
+                data:
+                  variables:
+                    manual: false
+                    note: "Charging finished. Generator stopped."
+          - conditions: "{{ decision == 'extend_hot' }}"
+            sequence:
+              - action: input_select.select_option
+                target: {entity_id: input_select.generator_run_reason}
+                data: {option: "Hot weather"}
+              - action: input_datetime.set_datetime
+                target: {entity_id: input_datetime.generator_hot_weather_at}
+                data: {timestamp: "{{ as_timestamp(now()) }}"}
+              - action: input_text.set_value
+                target: {entity_id: input_text.generator_message}
+                data: {value: "Extending the charge until just before quiet hours."}
+          - conditions: "{{ decision == 'start_shore' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_start}
+                data:
+                  variables:
+                    reason: "Shore backup"
+          - conditions: "{{ decision == 'start_hot' }}"
+            sequence:
+              - action: input_datetime.set_datetime
+                target: {entity_id: input_datetime.generator_hot_weather_at}
+                data: {timestamp: "{{ as_timestamp(now()) }}"}
+              - action: script.turn_on
+                target: {entity_id: script.generator_start}
+                data:
+                  variables:
+                    reason: "Hot weather"
+          - conditions: "{{ decision == 'start_battery' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_start}
+                data:
+                  variables:
+                    reason: "Boondocking"
+
+  - id: generator_relay_watchdog
+    alias: Generator Relay Watchdog
+    mode: parallel
+    triggers:
+      - trigger: state
+        entity_id: [switch.generator_start, switch.generator_prime]
+        to: "on"
+        for:
+          seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('relay_watchdog') | float }}"
+    actions:
+      - action: switch.turn_off
+        target: {entity_id: "{{ trigger.entity_id }}"}
+        continue_on_error: true
+
+  - id: generator_relay_interlock
+    alias: Generator Relay Interlock
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: [switch.generator_start, switch.generator_prime]
+        to: "on"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: "{{ 'switch.generator_prime' if trigger.entity_id == 'switch.generator_start' else 'switch.generator_start' }}"
+        continue_on_error: true
+
+  - id: generator_relays_off_on_shutdown
+    alias: Generator Relays Off On Shutdown
+    triggers:
+      - trigger: homeassistant
+        event: shutdown
+    actions:
+      - action: switch.turn_off
+        target: {entity_id: [switch.generator_start, switch.generator_prime]}
+        continue_on_error: true
+
+  - id: generator_one_leg_alert
+    alias: Generator One Leg Alert
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.generator_one_leg
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.generator_ready
+        state: "on"
+      - condition: state
+        entity_id: input_select.generator_status
+        state: Running
+    actions:
+      - action: input_text.set_value
+        target: {entity_id: input_text.generator_message}
+        data: {value: "Only one generator leg is producing voltage."}
+      - action: script.turn_on
+        target: {entity_id: script.generator_alert}
+        data:
+          variables:
+            title: "Generator output on one leg only"
+            message: "Only one generator leg shows voltage (L1 {{ states('sensor.generator_l1_voltage') }} V, L2 {{ states('sensor.generator_l2_voltage') }} V). The generator is still running."
+            critical: false
+
+  - id: generator_sensor_unavailable_alert
+    alias: Generator Sensor Unavailable Alert
+    mode: parallel
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.generator_sensors_ok
+          - binary_sensor.generator_shore_sensors_ok
+          - binary_sensor.generator_battery_ok
+        to: "off"
+        for:
+          seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('unavailable_alert') | float }}"
+      - trigger: state
+        entity_id: input_boolean.generator_ready
+        to: "on"
+        for:
+          seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('unavailable_alert') | float }}"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.generator_ready
+        state: "on"
+    actions:
+      - variables:
+          missing: >-
+            {% set ns = namespace(m=[]) %}
+            {% for e, n in [('binary_sensor.generator_sensors_ok','generator voltage'),('binary_sensor.generator_shore_sensors_ok','shore power voltage'),('binary_sensor.generator_battery_ok','battery voltage')] %}
+              {% if is_state(e,'off') and (trigger.entity_id == e or (trigger.entity_id == 'input_boolean.generator_ready' and states[e].last_changed <= trigger.to_state.last_changed)) %}
+                {% set ns.m = ns.m + [n] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.m | join(', ') }}
+      - condition: template
+        value_template: "{{ trigger.entity_id == 'input_boolean.generator_ready' or states.input_boolean.generator_ready.last_changed <= trigger.to_state.last_changed }}"
+      - condition: template
+        value_template: "{{ missing | trim != '' }}"
+      - action: script.turn_on
+        target: {entity_id: script.generator_alert}
+        data:
+          variables:
+            title: "Generator sensor unavailable"
+            message: "No reading for {{ missing | trim }}. Automatic starts that need it are paused."
+            critical: false
+
+  - id: generator_quiet_override_reset
+    alias: Generator Quiet Hours Override Reset
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.generator_quiet_now
+        from: "on"
+        to: "off"
+    actions:
+      - action: input_boolean.turn_off
+        target: {entity_id: input_boolean.generator_quiet_override}
+
+  - id: generator_mode_change
+    alias: Generator Mode Change
+    triggers:
+      - trigger: state
+        entity_id: input_select.generator_mode
+        to: [Shore backup, Boondocking]
+    conditions:
+      - condition: state
+        entity_id: input_select.generator_status
+        state: Fault
+    actions:
+      - action: input_text.set_value
+        target: {entity_id: input_text.generator_message}
+        data: {value: "Clear the fault before automatic mode can start the generator."}

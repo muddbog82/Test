@@ -1,0 +1,95 @@
+{#- Fixed timings for the generator controller, in seconds. -#}
+{% macro timing(name) -%}
+{%- set values = {
+  'start_pulse': 3,
+  'prime_pulse': 1,
+  'stop_pulse': 5,
+  'prime_wait': 60,
+  'start_wait': 60,
+  'stop_wait': 30,
+  'running_debounce': 5,
+  'lost_debounce': 15,
+  'one_leg_debounce': 15,
+  'shore_unsafe_debounce': 30,
+  'shore_restored_debounce': 300,
+  'battery_debounce': 120,
+  'min_runtime': 600,
+  'battery_cooldown': 1800,
+  'stale_after': 60,
+  'unavailable_alert': 120,
+  'relay_watchdog': 7,
+  'restart_wait': 60,
+  'hot_weather_min_window': 900,
+  'hot_weather_latch': 43200
+} -%}
+{{- values[name] -}}
+{%- endmacro %}
+
+{%- macro fresh(entity_id) -%}
+{%- set e = states[entity_id] -%}
+{{- e is not none and is_number(e.state) and (now() - e.last_reported).total_seconds() < (timing('stale_after') | float) -}}
+{%- endmacro %}
+
+{%- macro leg(entity_id) -%}
+{{- states(entity_id) | float(-1) -}}
+{%- endmacro %}
+
+{%- macro setting(name) -%}
+{{- states('input_number.generator_' ~ name) | float(0) -}}
+{%- endmacro %}
+
+{#- Seconds since local midnight for 'HH:MM:SS'. -#}
+{%- macro clock(entity_id) -%}
+{%- set p = (states(entity_id) ~ ':0:0').split(':') -%}
+{{- p[0] | int(0) * 3600 + p[1] | int(0) * 60 + p[2] | int(0) -}}
+{%- endmacro %}
+
+{%- macro now_clock() -%}
+{%- set n = now() -%}
+{{- n.hour * 3600 + n.minute * 60 + n.second -}}
+{%- endmacro %}
+
+{%- macro quiet_active() -%}
+{%- set a = clock('input_datetime.generator_quiet_start') | int -%}
+{%- set b = clock('input_datetime.generator_quiet_end') | int -%}
+{%- set n = now_clock() | int -%}
+{%- if not is_state('input_boolean.generator_quiet_hours', 'on') or a == b -%}
+false
+{%- elif a < b -%}
+{{- a <= n < b -}}
+{%- else -%}
+{{- n >= a or n < b -}}
+{%- endif -%}
+{%- endmacro %}
+
+{#- Seconds until the next quiet-hours start. -#}
+{%- macro until_quiet() -%}
+{%- set a = clock('input_datetime.generator_quiet_start') | int -%}
+{%- set n = now_clock() | int -%}
+{{- (a - n) % 86400 -}}
+{%- endmacro %}
+
+{%- macro outside_f() -%}
+{%- set eid = states('input_text.generator_temperature_entity') | trim -%}
+{%- if eid.startswith('weather.') -%}
+{%- set v = state_attr(eid, 'temperature') -%}
+{%- set u = state_attr(eid, 'temperature_unit') or '°F' -%}
+{%- elif eid.startswith('sensor.') -%}
+{%- set v = states(eid) -%}
+{%- set u = state_attr(eid, 'unit_of_measurement') or '°F' -%}
+{%- else -%}
+{%- set v = none -%}
+{%- set u = '°F' -%}
+{%- endif -%}
+{%- if v is not none and is_number(v) -%}
+{%- set t = v | float -%}
+{%- if u == '°C' -%}{{- (t * 1.8 + 32) | round(1) -}}
+{%- elif u == 'K' -%}{{- ((t - 273.15) * 1.8 + 32) | round(1) -}}
+{%- else -%}{{- t | round(1) -}}{%- endif -%}
+{%- else -%}none{%- endif -%}
+{%- endmacro %}
+
+{%- macro since(entity_id) -%}
+{%- set ts = state_attr(entity_id, 'timestamp') -%}
+{{- (as_timestamp(now()) - ts | float) if ts is not none else 1e12 -}}
+{%- endmacro %}

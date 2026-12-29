@@ -1,0 +1,183 @@
+# Camper Power: four ZMPT101B AC voltage sensors on one ESP32.
+#
+# The "Generator" and "Shore" sub-devices make Home Assistant create these entity IDs:
+#   sensor.generator_l1_voltage, sensor.generator_l2_voltage,
+#   sensor.shore_l1_voltage, sensor.shore_l2_voltage
+# Keep relation: via and do not add an area here, or Home Assistant will add a prefix.
+
+substitutions:
+  generator_l1_pin: GPIO32
+  generator_l2_pin: GPIO33
+  shore_l1_pin: GPIO34
+  shore_l2_pin: GPIO35
+
+  # Calibration. *_raw is the raw reading from the calibration log and *_volts is
+  # the voltage a multimeter showed at that moment. See README.md.
+  generator_l1_raw: "0.2"
+  generator_l1_volts: "120"
+  generator_l2_raw: "0.2"
+  generator_l2_volts: "120"
+  shore_l1_raw: "0.2"
+  shore_l1_volts: "120"
+  shore_l2_raw: "0.2"
+  shore_l2_volts: "120"
+
+  # Readings below this are reported as 0 V.
+  noise_floor_volts: "10"
+
+esphome:
+  name: camper-power
+  friendly_name: Camper Power
+  min_version: 2026.11.0
+  devices:
+    - id: generator_device
+      name: Generator
+      relation: via
+    - id: shore_device
+      name: Shore
+      relation: via
+
+esp32:
+  board: esp32dev
+
+logger:
+  level: INFO
+
+api:
+  encryption:
+    key: !secret camper_power_api_key
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret camper_power_api_key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Camper Power Fallback"
+    password: !secret camper_power_ap_password
+
+captive_portal:
+
+sensor:
+  - platform: adc
+    pin: ${generator_l1_pin}
+    id: generator_l1_adc
+    attenuation: 12db
+    update_interval: never
+    internal: true
+
+  - platform: ct_clamp
+    sensor: generator_l1_adc
+    device_id: generator_device
+    name: "L1 Voltage"
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    icon: mdi:sine-wave
+    accuracy_decimals: 1
+    force_update: true
+    sample_duration: 500ms
+    update_interval: 5s
+    filters:
+      - lambda: |-
+          ESP_LOGI("calibration", "generator_l1 raw: %.4f", x);
+          return x;
+      - calibrate_linear:
+          - 0.0 -> 0.0
+          - ${generator_l1_raw} -> ${generator_l1_volts}
+      - lambda: |- 
+          return x < ${noise_floor_volts} ? 0.0 : x;
+
+  - platform: adc
+    pin: ${generator_l2_pin}
+    id: generator_l2_adc
+    attenuation: 12db
+    update_interval: never
+    internal: true
+
+  - platform: ct_clamp
+    sensor: generator_l2_adc
+    device_id: generator_device
+    name: "L2 Voltage"
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    icon: mdi:sine-wave
+    accuracy_decimals: 1
+    force_update: true
+    sample_duration: 500ms
+    update_interval: 5s
+    filters:
+      - lambda: |-
+          ESP_LOGI("calibration", "generator_l2 raw: %.4f", x);
+          return x;
+      - calibrate_linear:
+          - 0.0 -> 0.0
+          - ${generator_l2_raw} -> ${generator_l2_volts}
+      - lambda: |- 
+          return x < ${noise_floor_volts} ? 0.0 : x;
+
+  - platform: adc
+    pin: ${shore_l1_pin}
+    id: shore_l1_adc
+    attenuation: 12db
+    update_interval: never
+    internal: true
+
+  - platform: ct_clamp
+    sensor: shore_l1_adc
+    device_id: shore_device
+    name: "L1 Voltage"
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    icon: mdi:sine-wave
+    accuracy_decimals: 1
+    force_update: true
+    sample_duration: 500ms
+    update_interval: 5s
+    filters:
+      - lambda: |-
+          ESP_LOGI("calibration", "shore_l1 raw: %.4f", x);
+          return x;
+      - calibrate_linear:
+          - 0.0 -> 0.0
+          - ${shore_l1_raw} -> ${shore_l1_volts}
+      - lambda: |- 
+          return x < ${noise_floor_volts} ? 0.0 : x;
+
+  - platform: adc
+    pin: ${shore_l2_pin}
+    id: shore_l2_adc
+    attenuation: 12db
+    update_interval: never
+    internal: true
+
+  - platform: ct_clamp
+    sensor: shore_l2_adc
+    device_id: shore_device
+    name: "L2 Voltage"
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    icon: mdi:sine-wave
+    accuracy_decimals: 1
+    force_update: true
+    sample_duration: 500ms
+    update_interval: 5s
+    filters:
+      - lambda: |-
+          ESP_LOGI("calibration", "shore_l2 raw: %.4f", x);
+          return x;
+      - calibrate_linear:
+          - 0.0 -> 0.0
+          - ${shore_l2_raw} -> ${shore_l2_volts}
+      - lambda: |- 
+          return x < ${noise_floor_volts} ? 0.0 : x;
+
+  - platform: wifi_signal
+    name: "Wi-Fi Signal"
+    update_interval: 60s

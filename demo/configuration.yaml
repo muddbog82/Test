@@ -1,0 +1,22 @@
+homeassistant:
+  name: Camper Demo
+  unit_system: us_customary
+  packages: !include_dir_named packages
+
+frontend:
+  extra_module_url:
+    - /local/generator-control-card.js
+config:
+history:
+logbook:
+recorder:
+camper_sim:
+
+lovelace:
+  dashboards:
+    camper-power:
+      mode: yaml
+      title: Camper Power
+      icon: mdi:engine
+      show_in_sidebar: true
+      filename: camper-power.yaml
