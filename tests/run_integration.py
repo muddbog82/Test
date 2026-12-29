@@ -154,10 +154,10 @@ class HA:
     async def ago(self, e, seconds):
         await self.call("input_datetime.set_datetime", entity_id=f"input_datetime.generator_{e}", timestamp=time.time() - seconds)
 
-    async def quiet(self, start_in, end_in):
+    async def quiet(self, start_in, end_in, prefix=""):
         now = datetime.now(ZoneInfo(TZ))
         for e, s in (("start", start_in), ("end", end_in)):
-            await self.call("input_datetime.set_datetime", entity_id=f"input_datetime.generator_quiet_{e}",
+            await self.call("input_datetime.set_datetime", entity_id=f"input_datetime.generator_{prefix}quiet_{e}",
                             time=(now + timedelta(seconds=s)).strftime("%H:%M:%S"))
 
     async def start(self):
@@ -183,6 +183,7 @@ class HA:
         await self.sel("status", "Off")
         await self.sel("run_reason", "None")
         await self.flag("quiet_hours", False)
+        await self.flag("afternoon_quiet_hours", False)
         await self.flag("quiet_override", False)
         await self.flag("finish_during_quiet", False)
         for e in ("stopped_at", "hot_weather_at"):
@@ -195,6 +196,9 @@ async def tests(h: HA):
     assert float(await h.st("input_number.generator_max_runtime_hours")) == 12
     assert await h.st("input_text.generator_temperature_entity") == "weather.forecast_home"
     assert float(await h.st("sensor.generator_outside_temperature")) == 78
+    assert await h.st("input_boolean.generator_afternoon_quiet_hours") == "off"
+    assert await h.st("input_datetime.generator_afternoon_quiet_start") == "13:00:00"
+    assert await h.st("input_datetime.generator_afternoon_quiet_end") == "16:00:00"
 
     async def manual():
         await h.start()
@@ -391,6 +395,57 @@ async def tests(h: HA):
         await h.num("hot_lead_minutes", 120)
         await h.status("Off")
 
+    async def afternoon():
+        await h.quiet(-3600, 3600, "afternoon_")
+        await h.flag("afternoon_quiet_hours", True)
+        await h.wait("binary_sensor.generator_quiet_blocking", "on")
+        await h.mode("Shore backup")
+        await h.stays("input_select.generator_status", "Off", 6)
+        await h.flag("quiet_override", True)
+        await h.status("Running")
+        await h.quiet(3600, 7200, "afternoon_")
+        await h.wait("input_boolean.generator_quiet_override", "off")
+        await h.flag("finish_during_quiet", True)
+        await h.quiet(-60, 3600, "afternoon_")
+        await h.stays("input_select.generator_status", "Running", 6)
+        await h.flag("finish_during_quiet", False)
+        await h.status("Off")
+
+    async def afternoon_has_no_precharge():
+        await h.flag("quiet_hours", True)
+        await h.quiet(8 * 3600, 16 * 3600)
+        await h.flag("afternoon_quiet_hours", True)
+        await h.quiet(60 * 60, 3 * 3600, "afternoon_")
+        await h.sim(temperature=95)
+        await h.mode("Boondocking")
+        await h.stays("input_select.generator_status", "Off", 6)
+        assert await h.st("sensor.generator_hot_weather_phase") == "idle"
+        await h.flag("quiet_hours", False)
+        await h.stays("input_select.generator_status", "Off", 6)
+
+    async def hot_pauses_for_afternoon():
+        await h.flag("quiet_hours", True)
+        await h.flag("finish_during_quiet", True)
+        await h.quiet(119 * 60, 600 * 60)
+        await h.flag("afternoon_quiet_hours", True)
+        await h.quiet(600, 1200, "afternoon_")
+        await h.sim(temperature=92)
+        await h.mode("Boondocking")
+        await h.status("Running")
+        assert await h.st("input_select.generator_run_reason") == "Hot weather"
+        await h.ago("hot_weather_at", 600)
+        await h.quiet(-300, 1200, "afternoon_")
+        await h.wait("sensor.generator_hot_weather_phase", "paused")
+        await h.status("Off")
+        await h.stays("input_select.generator_status", "Off", 6)
+        await h.sim(temperature=70)
+        await h.quiet(-300, -5, "afternoon_")
+        await h.status("Running")
+        assert await h.st("input_select.generator_run_reason") == "Hot weather"
+        await h.quiet(90, 600 * 60)
+        await h.status("Off")
+        await h.stays("input_select.generator_status", "Off", 6)
+
     async def temperature_sensor():
         await h.call("input_text.set_value", entity_id="input_text.generator_temperature_entity", value="sensor.missing")
         await h.wait("sensor.generator_outside_temperature", "unavailable")
@@ -409,7 +464,7 @@ async def tests(h: HA):
 
     for case in (manual, retry, fail_start, fail_stop, cancel, refuse, stale, sensor_lost_mid_start, shore,
                  boondock, max_runtime, unexpected, one_leg, quiet, quiet_mid_start, finish_in_quiet, hot,
-                 not_hot, hot_extends_charge, temperature_sensor, watchdog):
+                 not_hot, hot_extends_charge, afternoon, afternoon_has_no_precharge, hot_pauses_for_afternoon, temperature_sensor, watchdog):
         only = os.environ.get("ONLY")
         if only and case.__name__ not in only.split(","):
             continue
@@ -428,6 +483,17 @@ async def tests(h: HA):
         assert await h.st("input_select.generator_mode") == "Manual"
         assert "restarted" in await h.st("input_text.generator_message")
         print("ok restart", flush=True)
+
+        # Upgrading an existing install seeds only the afternoon defaults.
+        await h.clean()
+        await h.num("hot_temperature", 90)
+        await h.call("input_datetime.set_datetime", entity_id="input_datetime.generator_afternoon_quiet_start", time="00:00:00")
+        await h.flag("afternoon_initialized", False)
+        await h.halt()
+        await h.boot()
+        assert await h.st("input_datetime.generator_afternoon_quiet_start") == "13:00:00"
+        assert float(await h.st("input_number.generator_hot_temperature")) == 90
+        print("ok upgrade", flush=True)
 
 
 async def main():

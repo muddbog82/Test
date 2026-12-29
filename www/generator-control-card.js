@@ -31,8 +31,8 @@ const SETTINGS = [
   ]],
   ["Hot weather boondocking", [
     ["hot_temperature", "Hot at or above"],
-    ["hot_lead_minutes", "Start before quiet hours"],
-    ["hot_stop_minutes", "Stop before quiet hours"],
+    ["hot_lead_minutes", "Start before overnight quiet"],
+    ["hot_stop_minutes", "Stop before overnight quiet"],
   ]],
 ];
 
@@ -41,7 +41,7 @@ const WATCHED = [
   "input_select.generator_mode", "input_select.generator_status", "input_select.generator_run_reason",
   num("attempt"), "input_text.generator_message", "input_text.generator_temperature_entity",
   "input_datetime.generator_started_at", "input_datetime.generator_quiet_start", "input_datetime.generator_quiet_end",
-  bool("quiet_hours"), bool("quiet_override"), bool("finish_during_quiet"), bool("ready"),
+  bool("quiet_hours"), bool("afternoon_quiet_hours"), "input_datetime.generator_afternoon_quiet_start", "input_datetime.generator_afternoon_quiet_end", bool("quiet_override"), bool("finish_during_quiet"), bool("ready"),
   "binary_sensor.generator_sensors_ok", "binary_sensor.generator_shore_sensors_ok", "binary_sensor.generator_battery_ok",
   "binary_sensor.generator_running", "binary_sensor.generator_one_leg", "binary_sensor.generator_shore_unsafe",
   "binary_sensor.generator_shore_restored", "binary_sensor.generator_shore_absent", "binary_sensor.generator_battery_low",
@@ -200,6 +200,9 @@ input[type=text] { flex:1; width:100%; }
 .times { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:6px 0 4px; }
 .times label { font-size:11px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
 .times input { width:100%; }
+.session { border:1px solid var(--line); background:rgba(5,8,13,.35); border-radius:12px; padding:4px 10px 6px; margin-bottom:8px; }
+.session .row label { display:flex; align-items:center; gap:8px; font-weight:600; color:var(--text); }
+.session .row ha-icon { --mdc-icon-size:18px; color:var(--c); }
 .sub { font-size:11px; color:var(--muted); margin:12px 0 2px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
 .hist svg { width:100%; height:150px; display:block; overflow:visible; }
 .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11px; color:var(--muted); margin-top:6px; }
@@ -324,6 +327,15 @@ class GeneratorControlCard extends HTMLElement {
       <button class="toggle" role="switch" data-toggle="${k}" aria-labelledby="${k}-l" style="${color ? `--c:${color}` : ""}"></button></div>`;
   }
 
+  sessionHtml(id, prefix, name, icon, color) {
+    return `<div class="session" id="${id}-box" style="--c:${color}">
+      ${this.toggleHtml(`${prefix}quiet_hours`, `<ha-icon icon="${icon}"></ha-icon>${name}`, color)}
+      <div class="times">
+        <label>From<input type="time" id="${id}-start" data-time="${prefix}quiet_start" aria-label="${name} quiet hours start"></label>
+        <label>Until<input type="time" id="${id}-end" data-time="${prefix}quiet_end" aria-label="${name} quiet hours end"></label>
+      </div></div>`;
+  }
+
   acPanel(id, title, color) {
     return `<div class="panel gcard" style="--acc:${color}">
       <div class="label"><span>${title}</span><span class="chip" id="${id}-chip"></span></div>
@@ -377,6 +389,19 @@ class GeneratorControlCard extends HTMLElement {
             <div class="hint" id="modehint"></div>
           </div>
           <div class="panel">
+            <div class="label"><span>Hot weather boondocking</span><span class="chip" id="hot-chip"></span></div>
+            ${hotRows}
+          </div>
+        </div>
+        <div class="col">
+          <div class="panel" id="quietpanel">
+            <div class="label"><span>Quiet hours</span></div>
+            ${this.sessionHtml("qs", "", "Overnight", "mdi:weather-night", "var(--violet)")}
+            ${this.sessionHtml("as", "afternoon_", "Afternoon", "mdi:weather-sunny", "var(--amber)")}
+            ${this.toggleHtml("quiet_override", "Override quiet hours once", "var(--amber)")}
+            ${this.toggleHtml("finish_during_quiet", "Let a running generator finish", "var(--violet)")}
+          </div>
+          <div class="panel">
             <div class="label"><span>Conditions</span></div>
             <div class="facts">
               <div class="fact" id="f-temp"><ha-icon icon="mdi:thermometer"></ha-icon><div><small>Outside</small><b></b></div></div>
@@ -384,23 +409,6 @@ class GeneratorControlCard extends HTMLElement {
               <div class="fact" id="f-hot" style="grid-column:1/-1"><ha-icon icon="mdi:sun-thermometer"></ha-icon><div><small>Hot weather charge</small><b></b></div></div>
             </div>
           </div>
-        </div>
-        <div class="col">
-          <div class="panel" id="quietpanel">
-            <div class="label"><span>Quiet hours</span></div>
-            ${this.toggleHtml("quiet_hours", "Enable quiet hours", "var(--violet)")}
-            <div class="times">
-              <label>From<input type="time" id="qs" data-time="quiet_start"></label>
-              <label>Until<input type="time" id="qe" data-time="quiet_end"></label>
-            </div>
-            ${this.toggleHtml("quiet_override", "Override quiet hours once", "var(--amber)")}
-            ${this.toggleHtml("finish_during_quiet", "Let a running generator finish", "var(--violet)")}
-          </div>
-          <div class="panel">
-            <div class="label"><span>Hot weather boondocking</span><span class="chip" id="hot-chip"></span></div>
-            ${hotRows}
-          </div>
-
         </div>
         <div class="panel hist wide">
           <div class="label"><span>Voltage history</span>
@@ -617,26 +625,38 @@ class GeneratorControlCard extends HTMLElement {
 
     // Quiet hours
     const qOn = this.on(bool("quiet_hours")), qNow = this.on("binary_sensor.generator_quiet_now"), ov = this.on(bool("quiet_override"));
-    this.fact("f-quiet", !qOn ? "Disabled" : qNow ? (ov ? "Overridden" : `Active until ${this.fmtTime(qe)}`) : ov ? "Override armed" : `Starts ${this.fmtTime(qs)}`,
+    const aOn = this.on(bool("afternoon_quiet_hours"));
+    const as = this.v("input_datetime.generator_afternoon_quiet_start"), ae = this.v("input_datetime.generator_afternoon_quiet_end");
+    const secs = (s) => { const [h, m, x] = String(s || "").split(":").map(Number); return (h || 0) * 3600 + (m || 0) * 60 + (x || 0); };
+    const nowS = secs(new Intl.DateTimeFormat("en-GB", { timeZone: this._hass.config?.time_zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date()));
+    const sessions = [["Overnight", qOn, qs, qe], ["Afternoon", aOn, as, ae]].filter(([, on, s, e]) => on && s !== e).map(([name, , s, e]) => {
+      const a = secs(s), b = secs(e);
+      return { name, s, e, active: a < b ? a <= nowS && nowS < b : nowS >= a || nowS < b, until: (a - nowS + 86400) % 86400 };
+    }).sort((x, y) => x.until - y.until);
+    const cur = sessions.find((x) => x.active) || sessions[0];
+    const anyQ = qOn || aOn;
+    this.fact("f-quiet", !anyQ ? "Disabled" : !cur ? "No schedule" : qNow ? (ov ? "Overridden" : `${cur.name} until ${this.fmtTime(cur.e)}`) : ov ? "Override armed" : `${cur.name} at ${this.fmtTime(cur.s)}`,
       ov ? "var(--amber)" : qNow ? "var(--violet)" : "var(--muted)");
     const temp = this.n("sensor.generator_outside_temperature"), hot = this.on("binary_sensor.generator_hot_weather");
     this.fact("f-temp", temp === null ? "Unavailable" : `${Math.round(temp)}°F${hot ? " · hot" : ""}`, temp === null ? "var(--red)" : hot ? "var(--amber2)" : "var(--teal)");
     const phase = this.v("sensor.generator_hot_weather_phase");
     let ht, hc = "var(--muted)";
     if (mode !== "Boondocking") ht = "Used in Boondocking mode";
-    else if (!qOn || ov) ht = "Needs quiet hours enabled";
+    else if (!qOn || ov) ht = "Needs overnight quiet hours";
+    else if (phase === "paused") { ht = "Paused for afternoon quiet hours"; hc = "var(--violet)"; }
     else if (temp === null && phase !== "window") { ht = "No outside temperature"; hc = "var(--red)"; }
-    else if (phase === "window") { ht = reason === "Hot weather" && status === "Running" ? `Charging until ${dur(cut)} before quiet hours` : "Active window"; hc = "var(--amber2)"; }
-    else if (phase === "cutoff") { ht = "Stopped ahead of quiet hours"; hc = "var(--violet)"; }
+    else if (phase === "window") { ht = reason === "Hot weather" && status === "Running" ? `Charging until ${dur(cut)} before ${this.fmtTime(qs)}` : "Active window"; hc = "var(--amber2)"; }
+    else if (phase === "cutoff") { ht = "Stopped ahead of overnight quiet hours"; hc = "var(--violet)"; }
     else if (hot) { ht = `Starts ${dur(lead)} before ${this.fmtTime(qs)}`; hc = "var(--amber2)"; }
     else ht = `Arms at ${hotT}°F`;
     this.fact("f-hot", ht, hc);
     this.chip("hot-chip", temp === null ? "No data" : `${Math.round(temp)}°F now`, temp === null ? "var(--red)" : hot ? "var(--amber2)" : "var(--teal)");
 
     this.shadowRoot.querySelectorAll("[data-toggle]").forEach((b) => b.setAttribute("aria-checked", String(this.on(bool(b.dataset.toggle)))));
-    this.$("quietpanel").classList.toggle("dark-off", !qOn);
+    this.$("qs-box").classList.toggle("dark-off", !qOn);
+    this.$("as-box").classList.toggle("dark-off", !aOn);
     const focus = this.shadowRoot.activeElement;
-    for (const [id, val] of [["qs", qs], ["qe", qe]]) {
+    for (const [id, val] of [["qs-start", qs], ["qs-end", qe], ["as-start", as], ["as-end", ae]]) {
       const i = this.$(id);
       if (i !== focus && val && /^\d/.test(val)) i.value = val.slice(0, 5);
     }

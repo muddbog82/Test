@@ -49,11 +49,11 @@
 {{- n.hour * 3600 + n.minute * 60 + n.second -}}
 {%- endmacro %}
 
-{%- macro quiet_active() -%}
-{%- set a = clock('input_datetime.generator_quiet_start') | int -%}
-{%- set b = clock('input_datetime.generator_quiet_end') | int -%}
+{%- macro session_active(prefix) -%}
+{%- set a = clock('input_datetime.generator_' ~ prefix ~ 'quiet_start') | int -%}
+{%- set b = clock('input_datetime.generator_' ~ prefix ~ 'quiet_end') | int -%}
 {%- set n = now_clock() | int -%}
-{%- if not is_state('input_boolean.generator_quiet_hours', 'on') or a == b -%}
+{%- if not is_state('input_boolean.generator_' ~ prefix ~ 'quiet_hours', 'on') or a == b -%}
 false
 {%- elif a < b -%}
 {{- a <= n < b -}}
@@ -62,7 +62,27 @@ false
 {%- endif -%}
 {%- endmacro %}
 
-{#- Seconds until the next quiet-hours start. -#}
+{%- macro quiet_active() -%}
+{{- session_active('') == 'True' or session_active('afternoon_') == 'True' -}}
+{%- endmacro %}
+
+{#- True while the afternoon session should hold off the hot weather pre-charge. -#}
+{%- macro afternoon_blocking() -%}
+{{- session_active('afternoon_') == 'True' and is_state('input_boolean.generator_quiet_override', 'off') -}}
+{%- endmacro %}
+
+{#- True if this evening's hot weather charge has already been attempted. -#}
+{%- macro hot_latched() -%}
+{%- set ago = since('input_datetime.generator_hot_weather_at') | float -%}
+{%- set a = clock('input_datetime.generator_afternoon_quiet_start') | int -%}
+{%- set b = clock('input_datetime.generator_afternoon_quiet_end') | int -%}
+{%- set ended = (now_clock() | int - b) % 86400 -%}
+{%- set resumed = is_state('input_boolean.generator_afternoon_quiet_hours', 'on') and a != b
+   and ended < ago and ago < (setting('hot_lead_minutes') | float) * 60 -%}
+{{- ago < (timing('hot_weather_latch') | float) and not resumed -}}
+{%- endmacro %}
+
+{#- Seconds until the next overnight quiet-hours start. -#}
 {%- macro until_quiet() -%}
 {%- set a = clock('input_datetime.generator_quiet_start') | int -%}
 {%- set n = now_clock() | int -%}

@@ -18,8 +18,11 @@ input_select:
 
 input_boolean:
   generator_quiet_hours:
-    name: Generator Quiet Hours
+    name: Generator Overnight Quiet Hours
     icon: mdi:weather-night
+  generator_afternoon_quiet_hours:
+    name: Generator Afternoon Quiet Hours
+    icon: mdi:weather-sunny
   generator_quiet_override:
     name: Generator Quiet Hours Override
     icon: mdi:volume-high
@@ -29,6 +32,9 @@ input_boolean:
   generator_initialized:
     name: Generator Defaults Applied
     icon: mdi:check
+  generator_afternoon_initialized:
+    name: Generator Afternoon Defaults Applied
+    icon: mdi:check
   generator_ready:
     name: Generator Controller Ready
     icon: mdi:power
@@ -36,15 +42,25 @@ input_boolean:
 
 input_datetime:
   generator_quiet_start:
-    name: Generator Quiet Hours Start
+    name: Generator Overnight Quiet Hours Start
     has_time: true
     has_date: false
     icon: mdi:weather-night
   generator_quiet_end:
-    name: Generator Quiet Hours End
+    name: Generator Overnight Quiet Hours End
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunset-up
+  generator_afternoon_quiet_start:
+    name: Generator Afternoon Quiet Hours Start
     has_time: true
     has_date: false
     icon: mdi:weather-sunny
+  generator_afternoon_quiet_end:
+    name: Generator Afternoon Quiet Hours End
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunset-down
   generator_started_at:
     name: Generator Started At
     has_time: true
@@ -169,6 +185,9 @@ template:
           - input_boolean.generator_quiet_override
           - input_datetime.generator_quiet_start
           - input_datetime.generator_quiet_end
+          - input_boolean.generator_afternoon_quiet_hours
+          - input_datetime.generator_afternoon_quiet_start
+          - input_datetime.generator_afternoon_quiet_end
           - input_text.generator_temperature_entity
           - input_select.generator_mode
     binary_sensor:
@@ -223,11 +242,12 @@ template:
           {% set lead = (g.setting('hot_lead_minutes') | float) * 60 %}
           {% set cut = (g.setting('hot_stop_minutes') | float) * 60 %}
           {% set scheduled = is_state('input_boolean.generator_quiet_hours', 'on') and is_state('input_boolean.generator_quiet_override', 'off')
-             and states('input_datetime.generator_quiet_start') != states('input_datetime.generator_quiet_end') and g.quiet_active() != 'True' %}
+             and states('input_datetime.generator_quiet_start') != states('input_datetime.generator_quiet_end') and g.session_active('') != 'True' %}
           {% set hot = is_number(t) and t | float >= (g.setting('hot_temperature') | float) %}
           {% set latched = is_state('input_select.generator_run_reason', 'Hot weather') or g.since('input_datetime.generator_hot_weather_at') | float <= lead %}
           {% if not scheduled or not is_state('input_select.generator_mode', 'Boondocking') or not (hot or latched) %}idle
           {% elif left <= cut %}cutoff
+          {% elif left <= lead and g.afternoon_blocking() == 'True' %}paused
           {% elif left <= lead %}window
           {% else %}idle
           {% endif %}
@@ -945,6 +965,19 @@ automation:
               data: {value: "Generator controller ready."}
             - action: input_boolean.turn_on
               target: {entity_id: [input_boolean.generator_quiet_hours, input_boolean.generator_initialized]}
+      - if:
+          - condition: state
+            entity_id: input_boolean.generator_afternoon_initialized
+            state: "off"
+        then:
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_afternoon_quiet_start}
+              data: {time: "13:00:00"}
+            - action: input_datetime.set_datetime
+              target: {entity_id: input_datetime.generator_afternoon_quiet_end}
+              data: {time: "16:00:00"}
+            - action: input_boolean.turn_on
+              target: {entity_id: input_boolean.generator_afternoon_initialized}
       - wait_template: "{{ states('switch.generator_start') in ['on','off'] and states('switch.generator_prime') in ['on','off'] and is_state('binary_sensor.generator_sensors_ok','on') }}"
         timeout:
           seconds: "{% import 'generator_control.jinja' as g with context %}{{ g.timing('restart_wait') | float }}"
@@ -1087,18 +1120,18 @@ automation:
         {% elif status == 'Running' and reason in ['Shore backup', 'Boondocking', 'Hot weather'] %}
         {% if runtime >= (g.setting('max_runtime_hours') | float) * 3600 %}stop_max
         {% elif phase == 'cutoff' %}stop_hot
+        {% elif reason == 'Hot weather' and g.afternoon_blocking() == 'True' %}stop_afternoon
         {% elif is_state('binary_sensor.generator_quiet_blocking', 'on') and is_state('input_boolean.generator_finish_during_quiet', 'off') %}stop_quiet
         {% elif reason == 'Shore backup' and runtime >= (g.timing('min_runtime') | float) and is_state('binary_sensor.generator_shore_restored', 'on') %}stop_shore
         {% elif reason == 'Boondocking' and phase == 'window' and is_state('binary_sensor.generator_hot_weather', 'on')
-           and g.since('input_datetime.generator_hot_weather_at') | float >= (g.timing('hot_weather_latch') | float) %}extend_hot
+           and g.hot_latched() != 'True' %}extend_hot
         {% elif reason == 'Boondocking' and runtime >= (g.setting('charge_minutes') | float) * 60 %}stop_charge
         {% elif reason == 'Hot weather' and phase != 'window' and not is_state('binary_sensor.generator_quiet_blocking', 'on') %}stop_hot
         {% elif reason == 'Hot weather' and is_state('binary_sensor.generator_quiet_blocking', 'on') and runtime >= (g.setting('charge_minutes') | float) * 60 %}stop_charge
         {% else %}none{% endif %}
         {% elif can_start and mode == 'Shore backup' and is_state('binary_sensor.generator_shore_unsafe', 'on') %}start_shore
         {% elif can_start and mode == 'Boondocking' and is_state('binary_sensor.generator_shore_absent', 'on') and phase != 'cutoff' %}
-        {% if phase == 'window' and is_state('binary_sensor.generator_hot_weather', 'on') and left - cut >= (g.timing('hot_weather_min_window') | float)
-           and g.since('input_datetime.generator_hot_weather_at') | float >= (g.timing('hot_weather_latch') | float) %}start_hot
+        {% if phase == 'window' and left - cut >= (g.timing('hot_weather_min_window') | float) and g.hot_latched() != 'True' %}start_hot
         {% elif is_state('binary_sensor.generator_battery_low', 'on') and rest >= (g.timing('battery_cooldown') | float) %}start_battery
         {% else %}none{% endif %}
         {% else %}none{% endif %}
@@ -1217,6 +1250,14 @@ automation:
                   variables:
                     manual: false
                     note: "Stopped before quiet hours."
+          - conditions: "{{ decision == 'stop_afternoon' }}"
+            sequence:
+              - action: script.turn_on
+                target: {entity_id: script.generator_stop}
+                data:
+                  variables:
+                    manual: false
+                    note: "Paused for afternoon quiet hours."
           - conditions: "{{ decision == 'stop_quiet' }}"
             sequence:
               - action: script.turn_on

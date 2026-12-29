@@ -86,14 +86,15 @@ To also send SMS, uncomment the SMS action in `script.generator_alert` and fill 
 
 **Boondocking.** For lead-acid batteries. When shore power is absent and the battery stays below 11.5V for 2 minutes, the generator runs for 90 minutes. A further battery start waits at least 30 minutes after the last stop. 11.5V is a deep discharge for lead-acid, so consider raising it on the card.
 
-**Hot weather boondocking.** In Boondocking mode with quiet hours enabled, if it is 85°F or warmer outside, the generator starts 2 hours before quiet hours and runs until 2 minutes before they begin. The temperature comes from `weather.forecast_home` by default, and you can point it at another `weather` or temperature `sensor` entity under **Thresholds and settings**.
+**Hot weather boondocking.** In Boondocking mode with overnight quiet hours enabled, if it is 85°F or warmer outside, the generator starts 2 hours before the overnight session and runs until 2 minutes before it begins. The afternoon session never triggers this charge. The temperature comes from `weather.forecast_home` by default, and you can point it at another `weather` or temperature `sensor` entity under **Thresholds and settings**.
 
-- This happens once per quiet period, even if the temperature drops after it starts.
+- This happens once per overnight period, even if the temperature drops after it starts.
+- If the afternoon session falls inside this window, the charge stops for that session and resumes afterward if at least 15 minutes remain. This pause happens even when **Let a running generator finish** is on.
 - If the condition first becomes true inside that window, the charge still starts as long as at least 15 minutes remain.
 - A normal battery charge that is already running is extended through the window.
 - If the temperature reading is unavailable, this feature is skipped.
 
-**Quiet hours.** From 10 PM to 7 AM, automatic starts are blocked and an automatic run in progress is stopped. **Let a running generator finish** allows a run to continue. **Override quiet hours once** allows automatic starts until the current or next quiet period ends. A manual Start always works.
+**Quiet hours.** There are two sessions, each with its own toggle and times. Overnight is on by default from 10 PM to 7 AM. Afternoon is off by default and set to 1 PM to 4 PM. During either session, automatic starts are blocked and an automatic run in progress is stopped. Both sessions share **Let a running generator finish**, which allows a run to continue, and **Override quiet hours once**, which allows automatic starts until the current or next session ends. A manual Start always works.
 
 **Safety.**
 
