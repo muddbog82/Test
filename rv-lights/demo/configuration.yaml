@@ -1,0 +1,25 @@
+homeassistant:
+  name: RV Demo
+  unit_system: us_customary
+
+frontend:
+  extra_module_url:
+    - /local/rv-lights-card.js
+config:
+rv_lights_sim:
+
+light:
+  - platform: group
+    name: All Outside Lights
+    entities:
+      - light.awning_lights
+      - light.fuel_station_lights
+
+lovelace:
+  dashboards:
+    rv-lights:
+      mode: yaml
+      title: RV Lights
+      icon: mdi:lightbulb-group
+      show_in_sidebar: true
+      filename: rv-lights.yaml

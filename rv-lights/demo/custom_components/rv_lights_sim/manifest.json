@@ -1,0 +1,11 @@
+{
+  "domain": "rv_lights_sim",
+  "name": "RV Lights Simulator",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/muddbog82/Test",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "0.1.0"
+}
