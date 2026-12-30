@@ -1,0 +1,343 @@
+# RV tank reading package for Home Assistant.
+# Copy to /homeassistant/Packages/rv_tanks.yaml
+#
+# main_board publishes the tank sensors. motion_tank_board owns the drive relays.
+# Home Assistant owns the pulse: one tank at a time, settle, sample, then the
+# drive is turned off. The Lovelace card never toggles a drive switch.
+#
+# Idle sensor voltages (about 3.14 V waste, 4.97 V fresh) are not tank levels.
+# Calibration starts blank. Do not fill empty/full volts until a driven empty
+# reading and a driven full reading have been captured for that tank.
+
+input_boolean:
+  tank_reading_enabled:
+    name: Tank reading
+    icon: mdi:gauge
+    initial: true
+
+input_datetime:
+  tank_last_reading:
+    name: Tank last reading
+    has_date: true
+    has_time: true
+    icon: mdi:clock-outline
+
+input_number:
+  tank_settle_ms:
+    name: Tank settle time
+    icon: mdi:timer-outline
+    min: 100
+    max: 2000
+    step: 50
+    unit_of_measurement: ms
+    mode: box
+    initial: 500
+
+input_text:
+  tank_sample_fresh:
+    name: Fresh driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_black_1:
+    name: Black 1 driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_black_2:
+    name: Black 2 driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_grey_1:
+    name: Grey 1 driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_grey_2:
+    name: Grey 2 driven sample
+    max: 16
+    icon: mdi:water
+  tank_cal_fresh_empty:
+    name: Fresh empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_fresh_full:
+    name: Fresh full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_1_empty:
+    name: Black 1 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_1_full:
+    name: Black 1 full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_2_empty:
+    name: Black 2 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_2_full:
+    name: Black 2 full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_1_empty:
+    name: Grey 1 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_1_full:
+    name: Grey 1 full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_2_empty:
+    name: Grey 2 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_2_full:
+    name: Grey 2 full volts
+    max: 16
+    icon: mdi:tune
+
+template:
+  - sensor:
+      - name: Fresh water tank level
+        unique_id: rv_fresh_water_tank_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_fresh') %}
+          {% set empty = states('input_text.tank_cal_fresh_empty') %}
+          {% set full = states('input_text.tank_cal_fresh_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_fresh') | float %}
+          {% set empty = states('input_text.tank_cal_fresh_empty') | float %}
+          {% set full = states('input_text.tank_cal_fresh_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Black tank 1 level
+        unique_id: rv_black_tank_1_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_black_1') %}
+          {% set empty = states('input_text.tank_cal_black_1_empty') %}
+          {% set full = states('input_text.tank_cal_black_1_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_black_1') | float %}
+          {% set empty = states('input_text.tank_cal_black_1_empty') | float %}
+          {% set full = states('input_text.tank_cal_black_1_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Black tank 2 level
+        unique_id: rv_black_tank_2_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_black_2') %}
+          {% set empty = states('input_text.tank_cal_black_2_empty') %}
+          {% set full = states('input_text.tank_cal_black_2_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_black_2') | float %}
+          {% set empty = states('input_text.tank_cal_black_2_empty') | float %}
+          {% set full = states('input_text.tank_cal_black_2_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Grey tank 1 level
+        unique_id: rv_grey_tank_1_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_grey_1') %}
+          {% set empty = states('input_text.tank_cal_grey_1_empty') %}
+          {% set full = states('input_text.tank_cal_grey_1_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_grey_1') | float %}
+          {% set empty = states('input_text.tank_cal_grey_1_empty') | float %}
+          {% set full = states('input_text.tank_cal_grey_1_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Grey tank 2 level
+        unique_id: rv_grey_tank_2_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_grey_2') %}
+          {% set empty = states('input_text.tank_cal_grey_2_empty') %}
+          {% set full = states('input_text.tank_cal_grey_2_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_grey_2') | float %}
+          {% set empty = states('input_text.tank_cal_grey_2_empty') | float %}
+          {% set full = states('input_text.tank_cal_grey_2_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+
+script:
+  rv_tank_drives_off:
+    alias: Turn off every tank drive
+    icon: mdi:power-plug-off
+    mode: queued
+    sequence:
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id:
+            - switch.tank_drive_fresh
+            - switch.tank_drive_black_1
+            - switch.tank_drive_black_2
+            - switch.tank_drive_grey_1
+            - switch.tank_drive_grey_2
+
+  rv_tank_read_all:
+    alias: Read all RV tanks
+    icon: mdi:gauge
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.tank_reading_enabled
+        state: "on"
+      - action: script.rv_tank_drives_off
+      - variables:
+          tanks:
+            - drive: switch.tank_drive_fresh
+              sensor: sensor.fresh_water_tank
+              sample: input_text.tank_sample_fresh
+            - drive: switch.tank_drive_black_1
+              sensor: sensor.black_tank_1
+              sample: input_text.tank_sample_black_1
+            - drive: switch.tank_drive_black_2
+              sensor: sensor.black_tank_2
+              sample: input_text.tank_sample_black_2
+            - drive: switch.tank_drive_grey_1
+              sensor: sensor.grey_tank_1
+              sample: input_text.tank_sample_grey_1
+            - drive: switch.tank_drive_grey_2
+              sensor: sensor.grey_tank_2
+              sample: input_text.tank_sample_grey_2
+      - repeat:
+          for_each: "{{ tanks }}"
+          sequence:
+            - condition: state
+              entity_id: input_boolean.tank_reading_enabled
+              state: "on"
+            - action: script.rv_tank_drives_off
+            - action: switch.turn_on
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.drive }}"
+            - delay:
+                milliseconds: "{{ states('input_number.tank_settle_ms') | int(500) }}"
+            - action: homeassistant.update_entity
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.sensor }}"
+            - delay:
+                milliseconds: 150
+            - variables:
+                reading: "{{ states(repeat.item.sensor) }}"
+            - action: switch.turn_off
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.drive }}"
+            - if:
+                - condition: template
+                  value_template: "{{ is_number(reading) }}"
+              then:
+                - action: input_text.set_value
+                  target:
+                    entity_id: "{{ repeat.item.sample }}"
+                  data:
+                    value: "{{ reading }}"
+      - action: script.rv_tank_drives_off
+      - if:
+          - condition: state
+            entity_id: input_boolean.tank_reading_enabled
+            state: "on"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.tank_last_reading
+            data:
+              datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+
+automation:
+  - id: rv_tank_auto_read
+    alias: RV tanks automatic read
+    description: Read every tank at 9 AM, noon, 3 PM, 6 PM, and 9 PM. No overnight reads.
+    mode: single
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+      - trigger: time
+        at: "12:00:00"
+      - trigger: time
+        at: "15:00:00"
+      - trigger: time
+        at: "18:00:00"
+      - trigger: time
+        at: "21:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.tank_reading_enabled
+        state: "on"
+    actions:
+      - action: script.rv_tank_read_all
+
+  - id: rv_tank_reading_disabled
+    alias: RV tanks stop when reading is off
+    description: Stop any pulse in progress and turn every drive off. Stays off until turned back on.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.tank_reading_enabled
+        to: "off"
+    actions:
+      - action: script.turn_off
+        continue_on_error: true
+        target:
+          entity_id: script.rv_tank_read_all
+      - action: script.rv_tank_drives_off
+
+  - id: rv_tank_drive_watchdog
+    alias: RV tank drive watchdog
+    description: A drive left on for 5 seconds is turned off.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - switch.tank_drive_fresh
+          - switch.tank_drive_black_1
+          - switch.tank_drive_black_2
+          - switch.tank_drive_grey_1
+          - switch.tank_drive_grey_2
+        to: "on"
+        for: "00:00:05"
+    actions:
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+
+  - id: rv_tank_script_stopped
+    alias: RV tanks drives off when a read ends
+    description: If a read script stops for any reason, every drive is turned off.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: script.rv_tank_read_all
+        to: "off"
+    actions:
+      - action: script.rv_tank_drives_off
+
+  - id: rv_tank_startup_drives_off
+    alias: RV tanks drives off at startup
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id:
+            - switch.tank_drive_fresh
+            - switch.tank_drive_black_1
+            - switch.tank_drive_black_2
+            - switch.tank_drive_grey_1
+            - switch.tank_drive_grey_2

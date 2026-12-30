@@ -1,0 +1,15 @@
+# Paste this into a Manual card on the RV Dashboard.
+type: custom:rv-tank-card
+title: Tanks
+
+# Optional. Defaults match the main_board sensors and motion_tank_board drives.
+# enabled: input_boolean.tank_reading_enabled
+# last_reading: input_datetime.tank_last_reading
+# read_script: script.rv_tank_read_all
+# tanks:
+#   - name: Fresh
+#     sensor: sensor.fresh_water_tank
+#     sample: input_text.tank_sample_fresh
+#     empty: input_text.tank_cal_fresh_empty
+#     full: input_text.tank_cal_fresh_full
+#     kind: fresh

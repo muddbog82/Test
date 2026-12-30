@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RV Tanks card preview</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --primary-color: #2196f3;
+      --card-background-color: #1c1c1c;
+      --primary-background-color: #111111;
+      --primary-text-color: #ffffff;
+      --secondary-text-color: #9b9b9b;
+    }
+    html, body { margin: 0; background: #000; color: #fff; font-family: Roboto, system-ui, sans-serif; }
+    main { max-width: 520px; margin: 24px auto; padding: 0 16px 32px; }
+    h1 { font-size: 13px; font-weight: 500; color: #9b9b9b; letter-spacing: .04em; }
+  </style>
+  <script src="../www/rv-tank-card.js"></script>
+</head>
+<body>
+  <main>
+    <h1>RV Dashboard preview · uncalibrated</h1>
+    <rv-tank-card id="card"></rv-tank-card>
+  </main>
+  <script>
+    const now = new Date().toISOString();
+    const entity = (state, attributes = {}) => ({ state, attributes, last_changed: now, last_updated: now });
+    const hass = {
+      states: {
+        "sensor.fresh_water_tank": entity("4.97", { unit_of_measurement: "V", friendly_name: "Fresh Water Tank" }),
+        "sensor.black_tank_1": entity("3.14", { unit_of_measurement: "V", friendly_name: "Black Tank 1" }),
+        "sensor.black_tank_2": entity("3.14", { unit_of_measurement: "V", friendly_name: "Black Tank 2" }),
+        "sensor.grey_tank_1": entity("3.14", { unit_of_measurement: "V", friendly_name: "Grey Tank 1" }),
+        "sensor.grey_tank_2": entity("3.14", { unit_of_measurement: "V", friendly_name: "Grey Tank 2" }),
+        "switch.tank_drive_fresh": entity("off"),
+        "switch.tank_drive_black_1": entity("off"),
+        "switch.tank_drive_black_2": entity("off"),
+        "switch.tank_drive_grey_1": entity("off"),
+        "switch.tank_drive_grey_2": entity("off"),
+        "input_boolean.tank_reading_enabled": entity("on", { friendly_name: "Tank reading" }),
+        "input_datetime.tank_last_reading": entity("unknown"),
+        "script.rv_tank_read_all": entity("off"),
+        "input_text.tank_sample_fresh": entity(""),
+        "input_text.tank_sample_black_1": entity(""),
+        "input_text.tank_sample_black_2": entity(""),
+        "input_text.tank_sample_grey_1": entity(""),
+        "input_text.tank_sample_grey_2": entity(""),
+        "input_text.tank_cal_fresh_empty": entity(""),
+        "input_text.tank_cal_fresh_full": entity(""),
+        "input_text.tank_cal_black_1_empty": entity(""),
+        "input_text.tank_cal_black_1_full": entity(""),
+        "input_text.tank_cal_black_2_empty": entity(""),
+        "input_text.tank_cal_black_2_full": entity(""),
+        "input_text.tank_cal_grey_1_empty": entity(""),
+        "input_text.tank_cal_grey_1_full": entity(""),
+        "input_text.tank_cal_grey_2_empty": entity(""),
+        "input_text.tank_cal_grey_2_full": entity(""),
+      },
+      callService: async () => {},
+    };
+    const card = document.getElementById("card");
+    card.setConfig({ type: "custom:rv-tank-card", title: "Tanks" });
+    card.hass = hass;
+  </script>
+</body>
+</html>
