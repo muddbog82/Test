@@ -19,6 +19,7 @@
       { name: "Grey 1", sensor: "sensor.grey_tank_1", sample: "input_text.tank_sample_grey_1", empty: "input_text.tank_cal_grey_1_empty", full: "input_text.tank_cal_grey_1_full", kind: "waste" },
       { name: "Grey 2", sensor: "sensor.grey_tank_2", sample: "input_text.tank_sample_grey_2", empty: "input_text.tank_cal_grey_2_empty", full: "input_text.tank_cal_grey_2_full", kind: "waste" },
     ],
+    fuel: { name: "Fuel" },
   };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -64,6 +65,7 @@ button:disabled { cursor:default; opacity:.45; }
 .gauges { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px 8px; }
 @container (max-width: 420px) { .gauges { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 .gauge { background:var(--tile); border-radius:14px; padding:10px 8px 9px; text-align:center; min-width:0; }
+.gauge.placeholder .track { stroke-dasharray:4 5; }
 .gauge svg { width:84px; height:84px; display:block; margin:0 auto 6px; }
 .track { fill:none; stroke:var(--track); stroke-width:8; }
 .arc { fill:none; stroke:var(--accent); stroke-width:8; stroke-linecap:round; transform:rotate(-90deg); transform-origin:50% 50%; transition:stroke-dashoffset .35s ease; }
@@ -112,6 +114,7 @@ button:disabled { cursor:default; opacity:.45; }
         last_reading: config.last_reading || DEFAULTS.last_reading,
         read_script: config.read_script || DEFAULTS.read_script,
         tanks: tanks.map((t, i) => ({ ...DEFAULTS.tanks[i], ...t })),
+        fuel: { ...DEFAULTS.fuel, ...(config.fuel && typeof config.fuel === "object" ? config.fuel : {}) },
       };
       this._render();
     }
@@ -124,7 +127,7 @@ button:disabled { cursor:default; opacity:.45; }
     }
 
     getCardSize() {
-      return 6;
+      return 7;
     }
 
     static getStubConfig() {
@@ -181,6 +184,23 @@ button:disabled { cursor:default; opacity:.45; }
       return { sample, empty, full, calibrated, pct, status, unavailable };
     }
 
+    _fuelGauge() {
+      const name = this._config.fuel?.name || "Fuel";
+      const { c } = polar(0);
+      return `
+        <div class="gauge placeholder" data-tank="${esc(name)}" data-placeholder="fuel">
+          <svg viewBox="0 0 84 84" aria-hidden="true">
+            <circle class="track" cx="42" cy="42" r="34"></circle>
+            <circle class="arc empty" cx="42" cy="42" r="34"
+              stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${c.toFixed(2)}"></circle>
+            <text class="pct" x="42" y="40" text-anchor="middle">—</text>
+            <text class="sub" x="42" y="54" text-anchor="middle">Placeholder</text>
+          </svg>
+          <span class="name">${esc(name)}</span>
+          <span class="meta">Not a live level</span>
+        </div>`;
+    }
+
     _gauge(t) {
       const info = this._tank(t);
       const show = info.pct !== null;
@@ -230,8 +250,8 @@ button:disabled { cursor:default; opacity:.45; }
       const note = !enabled
         ? "Tank reading is off. Automatic and manual pulses stay off until you turn reading back on."
         : !anyCal
-          ? "Gauges stay uncalibrated until each tank has a driven empty voltage and a driven full voltage. Idle readings around 3.14 V and 4.97 V are not levels."
-          : "Each gauge is 0% empty to 100% full from the last driven sample.";
+          ? "Tank gauges stay uncalibrated until each tank has a driven empty voltage and a driven full voltage. Idle readings around 3.14 V and 4.97 V are not levels. Fuel is a placeholder, not a live level."
+          : "Each tank gauge is 0% empty to 100% full from the last driven sample.";
 
       this.shadowRoot.innerHTML = `
         <style>${STYLE}</style>
@@ -243,7 +263,7 @@ button:disabled { cursor:default; opacity:.45; }
             </div>
             <div class="status ${busy ? "busy" : ""} ${enabled ? "" : "off"}" id="status">${esc(status)}</div>
           </div>
-          <div class="gauges">${this._config.tanks.map((t) => this._gauge(t)).join("")}</div>
+          <div class="gauges">${this._config.tanks.map((t) => this._gauge(t)).join("")}${this._fuelGauge()}</div>
           <p class="note" id="note">${esc(note)}</p>
           <div class="controls">
             <button class="btn primary" id="read" ${!enabled || busy || !ready ? "disabled" : ""}>Read now</button>
@@ -252,7 +272,7 @@ button:disabled { cursor:default; opacity:.45; }
           <details class="cal" ${this._calOpen ? "open" : ""}>
             <summary>Calibration</summary>
             <div class="cal-grid">${this._calRows()}</div>
-            <p class="hint">Enter the driven empty and full voltages for each tank. Leave them blank until those readings exist. Direction can rise or fall; the card maps whatever you save.</p>
+            <p class="hint">Enter the driven empty and full voltages for each tank. Leave them blank until those readings exist. Direction can rise or fall; the card maps whatever you save. Fuel is a placeholder and is not calibrated here.</p>
           </details>
         </div>`;
 
@@ -299,7 +319,7 @@ button:disabled { cursor:default; opacity:.45; }
     window.customCards.push({
       type: CARD,
       name: "RV Tanks",
-      description: "Fresh, black, and grey tank gauges for the RV Dashboard.",
+      description: "Fresh, black, grey, and fuel gauges for the RV Dashboard.",
       preview: true,
     });
   }

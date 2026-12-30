@@ -13,3 +13,4 @@ title: Tanks
 #     empty: input_text.tank_cal_fresh_empty
 #     full: input_text.tank_cal_fresh_full
 #     kind: fresh
+# Fuel is always shown as a placeholder. The card does not read sensor.fuel.

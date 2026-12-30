@@ -39,13 +39,13 @@ function serve() {
   });
   try {
     const page = await browser.newPage();
-    await page.setViewport({ width: 520, height: 980, deviceScaleFactor: 2 });
+    await page.setViewport({ width: 520, height: 1100, deviceScaleFactor: 2 });
     const errors = [];
     page.on("pageerror", (err) => errors.push(String(err)));
     await page.goto(`http://127.0.0.1:${port}/demo/index.html`, { waitUntil: "networkidle0" });
     await page.waitForFunction(() => {
       const card = document.querySelector("rv-tank-card");
-      return card?.shadowRoot?.querySelectorAll(".gauge").length === 5;
+      return card?.shadowRoot?.querySelectorAll(".gauge").length === 6;
     });
 
     const shot = path.join(outDir, "uncalibrated.png");
@@ -64,6 +64,9 @@ function serve() {
         names: [...root.querySelectorAll(".name")].map((n) => n.textContent),
         metas: [...root.querySelectorAll(".meta")].map((n) => n.textContent),
         centers: [...root.querySelectorAll(".pct")].map((n) => n.childNodes[0].textContent.trim()),
+        subs: [...root.querySelectorAll(".sub")].map((n) => n.textContent),
+        fuelPlaceholder: root.querySelector('[data-placeholder="fuel"]')?.textContent.replace(/\s+/g, " ").trim(),
+        calLabels: [...root.querySelectorAll(".cal-row label")].map((n) => n.textContent),
         note: root.getElementById("note").textContent,
         text: root.textContent,
       };
@@ -84,12 +87,20 @@ function serve() {
     assert.equal(result.title, "Tanks");
     assert.equal(result.when, "Last reading: none yet");
     assert.equal(result.status, "Waiting for calibration");
-    assert.deepEqual(result.names, ["Fresh", "Black 1", "Black 2", "Grey 1", "Grey 2"]);
-    assert.deepEqual(result.metas, Array(5).fill("No driven reading"));
-    assert.deepEqual(result.centers, Array(5).fill("—"));
+    assert.deepEqual(result.names, ["Fresh", "Black 1", "Black 2", "Grey 1", "Grey 2", "Fuel"]);
+    assert.deepEqual(result.metas, [...Array(5).fill("No driven reading"), "Not a live level"]);
+    assert.deepEqual(result.centers, Array(6).fill("—"));
+    assert.deepEqual(result.subs, [...Array(5).fill("Uncalibrated"), "Placeholder"]);
+    assert.match(result.fuelPlaceholder, /Fuel/);
+    assert.match(result.fuelPlaceholder, /Placeholder/);
+    assert.match(result.fuelPlaceholder, /Not a live level/);
+    assert.equal(/\d/.test(result.fuelPlaceholder), false);
+    assert.deepEqual(result.calLabels, ["Fresh", "Black 1", "Black 2", "Grey 1", "Grey 2"]);
     assert.match(result.note, /3\.14 V and 4\.97 V/);
+    assert.match(result.note, /Fuel is a placeholder/);
     assert.equal(result.centers.every((c) => c === "—"), true);
     assert.equal(result.names.some((n, i) => result.metas[i].includes("%")), false);
+    assert.equal(result.text.includes("62"), false);
     assert.equal(result.calls.length, 1);
     assert.deepEqual(result.calls[0], { domain: "script", service: "turn_on", data: { entity_id: "script.rv_tank_read_all" } });
     assert.equal(result.offStatus, "Reading off");
@@ -98,9 +109,9 @@ function serve() {
     assert.ok(!result.callsAfterOff.some((c) => c.domain === "switch"));
 
     const mobile = await browser.newPage();
-    await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
+    await mobile.setViewport({ width: 390, height: 980, deviceScaleFactor: 2, isMobile: true });
     await mobile.goto(`http://127.0.0.1:${port}/demo/index.html`, { waitUntil: "networkidle0" });
-    await mobile.waitForFunction(() => document.querySelector("rv-tank-card")?.shadowRoot?.querySelectorAll(".gauge").length === 5);
+    await mobile.waitForFunction(() => document.querySelector("rv-tank-card")?.shadowRoot?.querySelectorAll(".gauge").length === 6);
     await (await mobile.$("rv-tank-card")).screenshot({ path: path.join(outDir, "uncalibrated-mobile.png") });
 
     console.log(JSON.stringify({ ok: true, shot, mobile: path.join(outDir, "uncalibrated-mobile.png") }));

@@ -1,12 +1,12 @@
 # RV Tanks card
 
-Home Assistant card for Greg's RV Dashboard. It shows Fresh, Black 1, Black 2, Grey 1, and Grey 2 as 0% empty to 100% full. Home Assistant pulses the tank drives. The card never turns a drive switch on.
+Home Assistant card for Greg's RV Dashboard. It shows Fresh, Black 1, Black 2, Grey 1, and Grey 2 as 0% empty to 100% full. Fuel is a labeled placeholder, not a live level. Home Assistant pulses the tank drives. The card never turns a drive switch on. Fuel does not use a drive pulse.
 
 `main_board` publishes the tank sensors. `motion_tank_board` has the drive relays.
 
 Idle readings around 3.14 V (waste) and 4.97 V (fresh) are not tank levels. Until each tank has a driven empty voltage and a driven full voltage, the gauges stay uncalibrated.
 
-Fuel (`sensor.fuel`) is left off this card.
+Fuel is shown as a placeholder. The card does not read `sensor.fuel` and does not show a fuel percent.
 
 ## Install on `/homeassistant/`
 
@@ -45,12 +45,13 @@ If you replace the card file later, change the resource URL to `/local/rv-tank-c
 ## What the card shows
 
 - Small text at the top with the last reading time.
-- Five gauges labeled Fresh, Black 1, Black 2, Grey 1, and Grey 2.
+- Five tank gauges labeled Fresh, Black 1, Black 2, Grey 1, and Grey 2.
+- A Fuel gauge in the same style, labeled Fuel, marked Placeholder and Not a live level.
 - **Read now**, which asks Home Assistant to cycle every tank.
 - **Reading on / Reading off**. Off stays off until turned back on. While off, automatic and manual pulses do not run.
 - **Calibration**, where empty and full driven voltages can be saved later.
 
-Before calibration, each gauge shows a dash, **Uncalibrated**, and **No driven reading**. The card does not treat the live idle sensor voltage as a fill level.
+Before calibration, each tank gauge shows a dash, **Uncalibrated**, and **No driven reading**. The card does not treat the live idle sensor voltage as a fill level. The Fuel gauge always shows a dash, **Placeholder**, and **Not a live level**.
 
 ## How a read works
 
@@ -94,4 +95,4 @@ Leave a field blank to keep that tank uncalibrated. Do not enter the idle 3.14 V
 
 ## Preview without hardware
 
-Open `rv-tanks/demo/index.html` in a browser. The preview uses the current idle voltages and shows the uncalibrated state.
+Open `rv-tanks/demo/index.html` in a browser. The preview uses the current idle voltages, shows the uncalibrated tank gauges, and shows Fuel as a placeholder even if `sensor.fuel` is present.
