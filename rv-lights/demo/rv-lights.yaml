@@ -1,0 +1,37 @@
+title: RV Lights
+views:
+  - title: Lights
+    path: lights
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:rv-lights-card
+            title: Lights
+  - title: Custom
+    path: custom
+    type: sections
+    sections:
+      - type: grid
+        cards:
+          - type: custom:rv-lights-card
+            title: Custom lights
+            columns: 2
+            utilities:
+              camera: false
+              freezer:
+                entity: sensor.freezer
+                name: Ice
+                warn_above: 50
+            zones:
+              - name: Inside
+                entities:
+                  - switch.interior_lights
+                  - entity: light.master_bedroom_light
+                    name: Master
+                    icon: mdi:bed
+              - name: Outside
+                entities:
+                  - light.awning_lights
+                  - light.missing_light

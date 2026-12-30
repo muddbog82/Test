@@ -1,0 +1,24 @@
+# Paste this into a Manual card on your dashboard.
+type: custom:rv-lights-card
+title: Lights
+
+# Optional settings. Uncomment and edit what you need.
+# columns: 3
+# exclude:
+#   - light.fuel_station_lights
+# include:
+#   - switch.some_other_relay
+# overrides:
+#   switch.interior_lights:
+#     name: Cabin
+#     icon: mdi:ceiling-light
+#     zone: inside
+# utilities:
+#   water_pump: switch.water_pump
+#   camera: switch.camera_system
+#   refrigerator:
+#     entity: sensor.refrigerator
+#     warn_above: 41
+#   freezer:
+#     entity: sensor.freezer
+#     warn_above: 10
