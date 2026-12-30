@@ -1,6 +1,6 @@
 # RV Lights card
 
-A compact, dark Home Assistant card that puts every RV light in one place. It uses the same colors as the generator card.
+A compact, dark Home Assistant card that puts every RV light in one place, along with the water pump, camera relay, and refrigerator and freezer temperatures. It uses the same colors as the generator card.
 
 ## Install
 
@@ -23,6 +23,8 @@ If you replace the file later, change the resource URL to `/local/rv-lights-card
 - Hold a light to open its details and history.
 - Tap the count next to a zone to switch the whole zone. It turns the zone off if any light in it is on, and on if they are all off.
 - Tap **All off** to turn off every light on the card.
+- Tap **Water pump** or **Cameras** under Utilities to switch that relay. **All off** and the zone toggles only affect lights.
+- Tap **Fridge** or **Freezer** to see its history. A reading turns red when the fridge is above 41°F or the freezer is above 10°F.
 
 A red dot on a dimmed tile means that light is unavailable.
 
@@ -31,6 +33,8 @@ A red dot on a dimmed tile means that light is unavailable.
 The card looks for `light` entities and for `switch` entities with "light" or "lamp" in the name. When a light and a switch have the same name, it shows only the light. Hidden entities and light groups are skipped.
 
 Lights are sorted into **Inside**, **Garage**, and **Outside** by their name and area. Exterior lights go under Outside even when their relay is on the Main board.
+
+The Utilities section looks for a switch named like "Water Pump" or "Camera System", and for temperature sensors named like "Refrigerator" or "Freezer". Anything it can't find is left off.
 
 ## Customize
 
@@ -43,6 +47,7 @@ See `rv-lights-card.yaml` for the options.
 | `exclude` | Entities to leave off the card |
 | `include` | Extra `light`, `switch`, or `input_boolean` entities to add |
 | `overrides` | Change a light's `name`, `icon`, or `zone` |
+| `utilities` | Set the water pump, camera, refrigerator, or freezer entity, or use `false` to hide them |
 | `zones` | List every light yourself and skip automatic discovery |
 
 To list the lights yourself:
@@ -61,6 +66,23 @@ zones:
     entities:
       - light.awning_lights
 ```
+
+To point the utilities at specific entities or change when a temperature turns red:
+
+```yaml
+type: custom:rv-lights-card
+utilities:
+  water_pump: switch.water_pump
+  camera: switch.camera_system
+  refrigerator:
+    entity: sensor.refrigerator
+    warn_above: 41
+  freezer:
+    entity: sensor.freezer
+    warn_above: 10
+```
+
+Each utility also accepts `name` and `icon`. Set one to `false` to hide it, or set `warn_above: false` to turn off the red warning.
 
 ## Try it without hardware
 

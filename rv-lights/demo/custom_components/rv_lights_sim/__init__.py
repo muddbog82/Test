@@ -42,7 +42,7 @@ def slug(name):
 
 
 async def async_setup(hass, config):
-    hass.data[DOMAIN] = {"state": {}, "entities": {}, "offline": set()}
+    hass.data[DOMAIN] = {"state": {}, "entities": {}, "offline": set(), "temps": {"refrigerator": 37.0, "freezer": 0.0}}
     hass.async_create_task(hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_IMPORT}, data={}))
 
@@ -52,12 +52,19 @@ async def async_setup(hass, config):
         for e in sim["entities"].values():
             e.async_write_ha_state()
 
+    async def set_temp(call):
+        sim = hass.data[DOMAIN]
+        sim["temps"].update({k: float(v) for k, v in call.data.items()})
+        for e in sim["entities"].values():
+            e.async_write_ha_state()
+
     hass.services.async_register(DOMAIN, "set_offline", set_offline)
+    hass.services.async_register(DOMAIN, "set_temp", set_temp)
     return True
 
 
 async def async_setup_entry(hass, entry):
-    await hass.config_entries.async_forward_entry_setups(entry, ["switch", "light"])
+    await hass.config_entries.async_forward_entry_setups(entry, ["switch", "light", "sensor"])
     areas, ents = ar.async_get(hass), er.async_get(hass)
     for e in hass.data[DOMAIN]["entities"].values():
         if e.area:

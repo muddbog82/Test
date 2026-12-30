@@ -41,6 +41,16 @@
   // Switches that must never be picked up automatically, even if named oddly.
   const NOT_LIGHT = /\b(motion|lock|lockout|slide|generator|prime|fan|pump|heat|heater|cool|ac|camera|relay|night light mode)\b/;
 
+  // Shown below the lights. All off and the zone toggles never touch these.
+  const UTILITIES = [
+    { key: "water_pump", kind: "relay", label: "Water pump", icon: "mdi:water-pump", match: /\b(water|fresh water) pump\b/ },
+    { key: "camera", kind: "relay", label: "Cameras", icon: "mdi:cctv", match: /\b(cameras?|cctv)\b/, not: /\b(motion|detection|privacy|record|recording|ir|infrared|night|siren|audio|microphone|led|status|flip|mirror)\b/ },
+    { key: "refrigerator", kind: "temp", label: "Fridge", icon: "mdi:fridge-outline", match: /\b(refrigerator|fridge)\b/, not: /\bfreezer\b/, warnF: 41 },
+    { key: "freezer", kind: "temp", label: "Freezer", icon: "mdi:snowflake", match: /\bfreezer\b/, warnF: 10 },
+  ];
+  const RELAY_DOMAINS = ["switch", "input_boolean"];
+  const TEMP_UNITS = ["°F", "°C", "K"];
+
   const STYLE = `
 :host { display:block; container-type:inline-size; }
 * { box-sizing:border-box; }
@@ -105,10 +115,37 @@ ha-icon { display:flex; flex:none; }
 .tile.na::after { content:""; position:absolute; top:6px; right:6px; width:6px; height:6px; border-radius:50%; background:var(--red); }
 @media (hover:hover) { .tile:not(.on):hover { box-shadow:inset 0 0 0 1px #3a4a6d; color:#c4cde0; } }
 
+.util { margin-top:9px; }
+.ugrid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
+.utile { position:relative; min-width:0; height:44px; border-radius:12px; display:flex; align-items:center; gap:8px; padding:0 10px; text-align:left;
+  background:linear-gradient(180deg, var(--panel2), var(--panel)); box-shadow:inset 0 0 0 1px var(--line); color:var(--muted);
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; transition:transform .1s, background .2s, box-shadow .2s, color .2s; }
+.utile:active { transform:scale(.97); }
+.utile ha-icon { --mdc-icon-size:19px; }
+.utext { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.2; }
+.utext small { font-size:10.5px; font-weight:600; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.utext b { font-size:13.5px; font-weight:700; color:#c4cde0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.utile.relay .utext { flex-direction:row; align-items:center; justify-content:space-between; gap:6px; }
+.utile.relay small { font-size:12px; color:#b7c1d4; }
+.utile.relay b { font-size:11px; color:var(--muted); }
+.utile.on { color:var(--teal);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--teal) 18%, var(--panel2)), color-mix(in srgb, var(--teal) 8%, var(--panel)));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--teal) 50%, transparent), 0 0 14px color-mix(in srgb, var(--teal) 14%, transparent); }
+.utile.on ha-icon { filter:drop-shadow(0 0 5px rgba(63,213,200,.7)); }
+.utile.on small { color:#d6f7f4; }
+.utile.on b { color:var(--teal); }
+.utile.temp { color:#7cc4ff; }
+.utile.temp b { color:var(--text); }
+.utile.warm { color:var(--red); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--red) 50%, transparent); }
+.utile.warm b { color:#ffb3b9; }
+.utile.na { opacity:.45; }
+.utile.na::after { content:""; position:absolute; top:6px; right:6px; width:6px; height:6px; border-radius:50%; background:var(--red); }
+@media (hover:hover) { .utile:not(.on):not(.warm):hover { box-shadow:inset 0 0 0 1px #3a4a6d; } }
+
 .msg { margin-top:8px; font-size:12px; color:#ffb3b9; background:color-mix(in srgb, var(--red) 12%, transparent); border-radius:9px; padding:6px 9px; }
 .empty { color:var(--muted); font-size:13px; text-align:center; padding:14px 6px; line-height:1.45; }
 
-@container (min-width:720px) { .zones { grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px 16px; align-items:start; } }
+@container (min-width:720px) { .ugrid { grid-template-columns:repeat(4, minmax(0, 1fr)); }  .zones { grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px 16px; align-items:start; } }
 @container (max-width:300px) { .alloff b { display:none; } .alloff { padding:0 9px; } }
 .alloff b { font-weight:inherit; }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation:none !important; } }
@@ -131,6 +168,7 @@ ha-icon { display:flex; flex:none; }
       this.attachShadow({ mode: "open" });
       this._pending = new Map();
       this._zones = [];
+      this._utils = [];
     }
 
     static getStubConfig() { return { title: "Lights" }; }
@@ -151,6 +189,20 @@ ha-icon { display:flex; flex:none; }
       if (c.columns !== undefined && !(Number.isInteger(c.columns) && c.columns >= 2 && c.columns <= 8)) {
         throw new Error("columns must be a whole number from 2 to 8");
       }
+      if (c.utilities !== undefined && c.utilities !== false && (typeof c.utilities !== "object" || c.utilities === null || Array.isArray(c.utilities))) {
+        throw new Error("utilities must be false or a set of options");
+      }
+      for (const [key, val] of Object.entries(c.utilities || {})) {
+        const u = UTILITIES.find((x) => x.key === key);
+        if (!u) throw new Error(`Unknown utility: ${key}. Use ${UTILITIES.map((x) => x.key).join(", ")}.`);
+        if (val === false || val === null) continue;
+        const id = typeof val === "string" ? val : val.entity;
+        if (id === undefined && typeof val === "object") continue;
+        const ok = u.kind === "relay" ? RELAY_DOMAINS : ["sensor"];
+        if (typeof id !== "string" || !id.includes(".") || !ok.includes(domainOf(id))) {
+          throw new Error(`Unsupported ${key} entity: ${id}. Use ${ok.join(" or ")}.`);
+        }
+      }
       this._config = c;
       this._sig = null;
       this._layout = null;
@@ -165,6 +217,7 @@ ha-icon { display:flex; flex:none; }
             <button class="alloff" id="alloff" aria-label="Turn all lights off"><ha-icon icon="mdi:power"></ha-icon><b>All off</b></button>
           </div>
           <div class="zones" id="zones"></div>
+          <div id="utils"></div>
           <div class="msg" id="msg" role="alert" hidden></div>
         </div>`;
       if (c.columns) this.$("root").style.setProperty("--cols", c.columns);
@@ -188,18 +241,19 @@ ha-icon { display:flex; flex:none; }
         this._refresh();
         return;
       }
-      if (this._all().some((l) => prev.states[l.entity] !== hass.states[l.entity])) this._update();
+      if ([...this._all(), ...this._utils].some((l) => prev.states[l.entity] !== hass.states[l.entity])) this._update();
     }
 
     _candidatesChanged(prev, hass) {
-      if (this._config.zones) return false;
+      const lights = !this._config.zones, utils = this._config.utilities !== false;
+      if (!lights && !utils) return false;
       for (const id in hass.states) {
         const d = domainOf(id);
-        if (d !== "light" && d !== "switch") continue;
+        if (!(d === "switch" || (lights && d === "light") || (utils && d === "sensor"))) continue;
         const a = prev.states[id], b = hass.states[id];
         if (!a || a.attributes.friendly_name !== b.attributes.friendly_name || !a.attributes.entity_id !== !b.attributes.entity_id) return true;
       }
-      return this._all().some((l) => !hass.states[l.entity]);
+      return [...(lights ? this._all() : []), ...this._utils.filter((u) => u.auto)].some((l) => !hass.states[l.entity]);
     }
 
     disconnectedCallback() {
@@ -215,7 +269,7 @@ ha-icon { display:flex; flex:none; }
 
     getCardSize() {
       const rows = this._zones.reduce((n, z) => n + Math.ceil(z.lights.length / (this._config?.columns || 3)), 0);
-      return 1 + Math.ceil(rows * 1.4);
+      return 1 + Math.ceil(rows * 1.4) + (this._utils.length ? 2 : 0);
     }
     getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
 
@@ -344,10 +398,51 @@ ha-icon { display:flex; flex:none; }
       }).filter((z) => z.lights.length);
     }
 
+    _findUtility(u) {
+      const hass = this._hass;
+      const domain = u.kind === "relay" ? "switch" : "sensor";
+      const hits = [];
+      for (const id in hass.states) {
+        if (domainOf(id) !== domain) continue;
+        const reg = hass.entities?.[id];
+        if (reg?.hidden || reg?.entity_category || reg?.platform === "group") continue;
+        const attrs = hass.states[id].attributes || {};
+        if (Array.isArray(attrs.entity_id)) continue;
+        if (u.kind === "temp" && attrs.device_class !== "temperature" && !TEMP_UNITS.includes(attrs.unit_of_measurement)) continue;
+        const dev = this._device(id);
+        const own = norm(this._name(id));
+        const text = `${own} ${norm(dev?.name_by_user || dev?.name)} ${norm(id.split(".")[1])}`;
+        if (!u.match.test(text) || u.not?.test(own)) continue;
+        if (u.kind === "relay" && LIGHT_WORD.test(own)) continue;
+        hits.push({ id, rank: u.match.test(own) ? 0 : 1 });
+      }
+      hits.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+      return hits[0]?.id;
+    }
+
+    _utilities() {
+      const cfg = this._config.utilities;
+      if (cfg === false) return [];
+      const out = [];
+      for (const u of UTILITIES) {
+        const val = cfg?.[u.key];
+        if (val === false || val === null) continue;
+        const o = typeof val === "string" ? { entity: val } : val || {};
+        const entity = o.entity || this._findUtility(u);
+        if (!entity) continue;
+        out.push({ ...u, entity, auto: !o.entity, label: o.name || u.label, icon: o.icon || u.icon, warnAbove: o.warn_above });
+      }
+      return out;
+    }
+
     _refresh() {
       this._sig = true;
       this._zones = this._config.zones ? this._configured() : this._discover();
-      const layout = JSON.stringify(this._zones.map((z) => [z.name, z.icon, z.lights.map((l) => [l.entity, l.label, l.icon])]));
+      this._utils = this._utilities();
+      const layout = JSON.stringify([
+        this._zones.map((z) => [z.name, z.icon, z.lights.map((l) => [l.entity, l.label, l.icon])]),
+        this._utils.map((u) => [u.entity, u.label, u.icon]),
+      ]);
       if (layout !== this._layout) {
         this._layout = layout;
         this._render();
@@ -356,6 +451,13 @@ ha-icon { display:flex; flex:none; }
     }
 
     _render() {
+      this.$("utils").innerHTML = this._utils.length ? `
+        <section class="util" aria-label="Utilities">
+          <div class="zhead"><div class="zname"><ha-icon icon="mdi:tune-variant"></ha-icon>Utilities</div><div class="rule"></div></div>
+          <div class="ugrid">
+            ${this._utils.map((u) => `<button class="utile ${u.kind}" data-util="${u.key}" data-entity="${esc(u.entity)}" title="${esc(u.label)}"><ha-icon icon="${esc(u.icon)}"></ha-icon><span class="utext"><small>${esc(u.label)}</small><b></b></span></button>`).join("")}
+          </div>
+        </section>` : "";
       const box = this.$("zones");
       if (!this._zones.length) {
         box.innerHTML = `<div class="empty">No lights found. Add them with <code>include</code> or <code>zones</code> in this card's settings.</div>`;
@@ -390,6 +492,7 @@ ha-icon { display:flex; flex:none; }
       let total = 0;
       for (const tile of this.shadowRoot.querySelectorAll(".tile")) {
         const id = tile.dataset.entity;
+        if (tile.classList.contains("temp")) return this._moreInfo(id);
         const s = this._state(id);
         tile.classList.toggle("on", s === "on");
         tile.classList.toggle("na", s === "na");
@@ -410,6 +513,32 @@ ha-icon { display:flex; flex:none; }
         btn.setAttribute("aria-label", `${action} (${on} of ${z.lights.length} on)`);
         btn.title = action;
       });
+      for (const u of this._utils) {
+        const el = this.shadowRoot.querySelector(`.utile[data-util="${u.key}"]`);
+        if (!el) continue;
+        const out = el.querySelector("b");
+        if (u.kind === "relay") {
+          const s = this._state(u.entity);
+          el.classList.toggle("on", s === "on");
+          el.classList.toggle("na", s === "na");
+          el.setAttribute("aria-pressed", String(s === "on"));
+          el.setAttribute("aria-disabled", String(s === "na"));
+          out.textContent = s === "na" ? "N/A" : s === "on" ? "On" : "Off";
+          el.setAttribute("aria-label", `${u.label}${s === "na" ? ", unavailable" : ""}`);
+        } else {
+          const st = this._hass.states[u.entity];
+          const v = st && st.state !== "" ? Number(st.state) : NaN;
+          const ok = Number.isFinite(v);
+          const unit = st?.attributes?.unit_of_measurement || "";
+          let limit = u.warnAbove;
+          if (limit === undefined) limit = unit === "°C" ? Math.round(((u.warnF - 32) * 5) / 9) : unit === "°F" ? u.warnF : null;
+          const warm = ok && typeof limit === "number" && v > limit;
+          el.classList.toggle("na", !ok);
+          el.classList.toggle("warm", warm);
+          out.textContent = ok ? `${v.toFixed(1)}${unit ? ` ${unit}` : ""}` : "N/A";
+          el.setAttribute("aria-label", `${u.label} ${ok ? out.textContent : "unavailable"}${warm ? ", warm" : ""}`);
+        }
+      }
       this.$("root").classList.toggle("lit", total > 0);
       this.$("hicon").setAttribute("icon", total ? "mdi:lightbulb-group" : "mdi:lightbulb-group-outline");
       this.$("status").textContent = !all.length ? "No lights" : `${total} of ${all.length} on`;
@@ -451,10 +580,15 @@ ha-icon { display:flex; flex:none; }
     }
 
     _bindGrid() {
-      const box = this.$("zones");
+      this._bindTiles(this.$("zones"));
+      this._bindTiles(this.$("utils"));
+    }
+
+    _bindTiles(box) {
+      const pick = (ev) => ev.target.closest(".tile, .utile");
       const cancel = () => { clearTimeout(this._holdT); this._holdT = null; };
       box.addEventListener("pointerdown", (ev) => {
-        const tile = ev.target.closest(".tile");
+        const tile = pick(ev);
         this._held = false;
         if (!tile || ev.button > 0) return;
         this._holdXY = [ev.clientX, ev.clientY];
@@ -469,7 +603,7 @@ ha-icon { display:flex; flex:none; }
       });
       for (const t of ["pointerup", "pointercancel", "pointerleave"]) box.addEventListener(t, cancel);
       box.addEventListener("contextmenu", (ev) => {
-        const tile = ev.target.closest(".tile");
+        const tile = pick(ev);
         if (!tile) return;
         ev.preventDefault();
         if (!this._held) { cancel(); this._held = true; this._moreInfo(tile.dataset.entity); }
@@ -481,7 +615,7 @@ ha-icon { display:flex; flex:none; }
           this._setMany(z.lights, !z.lights.some((l) => this._state(l.entity) === "on"));
           return;
         }
-        const tile = ev.target.closest(".tile");
+        const tile = pick(ev);
         if (!tile) return;
         if (this._held && ev.detail !== 0) { this._held = false; return; }
         this._held = false;
@@ -496,6 +630,6 @@ ha-icon { display:flex; flex:none; }
   if (!customElements.get(CARD)) {
     customElements.define(CARD, RvLightsCard);
     window.customCards = window.customCards || [];
-    window.customCards.push({ type: CARD, name: "RV Lights", description: "Compact control for every light in the RV.", preview: true });
+    window.customCards.push({ type: CARD, name: "RV Lights", description: "Compact control for the RV lights, water pump, cameras, and fridge temperatures.", preview: true });
   }
 })();

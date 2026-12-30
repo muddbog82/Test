@@ -18,6 +18,12 @@ views:
           - type: custom:rv-lights-card
             title: Custom lights
             columns: 2
+            utilities:
+              camera: false
+              freezer:
+                entity: sensor.freezer
+                name: Ice
+                warn_above: 50
             zones:
               - name: Inside
                 entities:

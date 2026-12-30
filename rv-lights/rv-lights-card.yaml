@@ -13,3 +13,12 @@ title: Lights
 #     name: Cabin
 #     icon: mdi:ceiling-light
 #     zone: inside
+# utilities:
+#   water_pump: switch.water_pump
+#   camera: switch.camera_system
+#   refrigerator:
+#     entity: sensor.refrigerator
+#     warn_above: 41
+#   freezer:
+#     entity: sensor.freezer
+#     warn_above: 10

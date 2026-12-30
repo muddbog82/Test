@@ -109,6 +109,43 @@ const mobile = process.argv[2] === "mobile";
   await page.keyboard.press("Enter");
   await waitState("switch.living_room_light", "off");
 
+  // Utilities: found automatically and kept apart from the lights.
+  const util = (k) => card.locator(`.utile[data-util="${k}"]`);
+  assert.deepEqual(await card.evaluate((c) => c._utils.map((u) => u.entity)),
+    ["switch.water_pump", "switch.camera_system", "sensor.refrigerator", "sensor.freezer"]);
+  await call("rv_lights_sim", "set_temp", { refrigerator: 37, freezer: 0 });
+  await press(util("water_pump"));
+  await waitState("switch.water_pump", "on");
+  await press(util("camera"));
+  await waitState("switch.camera_system", "on");
+  await waitStatus("0 of 12 on");
+  await press(tile("light.awning_lights"));
+  await waitState("light.awning_lights", "on");
+  await press(card.locator("#alloff"));
+  await waitState("light.awning_lights", "off");
+  await waitState("switch.water_pump", "on");
+  await waitState("switch.camera_system", "on");
+  await press(util("water_pump"));
+  await press(util("camera"));
+  await waitState("switch.water_pump", "off");
+  await waitState("switch.camera_system", "off");
+
+  await util("refrigerator").locator("b", { hasText: "37.0 °F" }).waitFor();
+  await util("freezer").locator("b", { hasText: "0.0 °F" }).waitFor();
+  await call("rv_lights_sim", "set_temp", { freezer: 20 });
+  await card.locator('.utile.warm[data-util="freezer"]').waitFor();
+  await call("rv_lights_sim", "set_offline", { entity_id: ["sensor.freezer"] });
+  await card.locator('.utile.na[data-util="freezer"]').waitFor();
+  await call("rv_lights_sim", "set_offline", { entity_id: [] });
+  await call("rv_lights_sim", "set_temp", { freezer: 0 });
+  await card.locator('.utile.na, .utile.warm').waitFor({ state: "detached" });
+  const uclipped = await card.evaluate((c) => [...c.shadowRoot.querySelectorAll(".utext small, .utext b")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+  assert.deepEqual(uclipped, []);
+  await press(util("refrigerator"));
+  await page.locator("ha-more-info-dialog").waitFor({ state: "attached", timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+
   // Non-light relays were never touched.
   for (const id of ["switch.water_pump", "switch.heat", "switch.cool", "switch.front_awning_out", "switch.camera_system", "switch.garage_ac"]) await waitState(id, "off");
 
@@ -126,6 +163,12 @@ const mobile = process.argv[2] === "mobile";
   await press(card.locator("#alloff"));
   await waitState("light.awning_lights", "off");
 
+  assert.deepEqual(await card.evaluate((c) => c._utils.map((u) => u.label)), ["Water pump", "Fridge", "Ice"]);
+  await call("rv_lights_sim", "set_temp", { freezer: 20 });
+  await util("freezer").locator("b", { hasText: "20.0 °F" }).waitFor();
+  assert.equal(await card.locator(".utile.warm").count(), 0);
+  await call("rv_lights_sim", "set_temp", { freezer: 0 });
+
   // Discovery options and validation.
   const result = await card.evaluate((c) => {
     const el = document.createElement("rv-lights-card");
@@ -137,7 +180,14 @@ const mobile = process.argv[2] === "mobile";
     const empty = document.createElement("rv-lights-card");
     empty.setConfig({ zones: [] });
     empty.hass = c._hass;
+    const bare = document.createElement("rv-lights-card");
+    bare.setConfig({ utilities: false });
+    bare.hass = c._hass;
+    let badUtil = false;
+    try { bare.setConfig({ utilities: { freezer: "switch.water_pump" } }); } catch { badUtil = true; }
     return {
+      bare: bare._utils.length,
+      badUtil,
       ids: all.map((l) => l.entity),
       cabin: all.find((l) => l.entity === "switch.interior_lights"),
       invalid,
@@ -149,6 +199,8 @@ const mobile = process.argv[2] === "mobile";
   assert.equal(result.cabin.label, "Cabin");
   assert.equal(result.cabin.zone, "garage");
   assert.ok(result.invalid);
+  assert.equal(result.bare, 0);
+  assert.ok(result.badUtil);
   assert.equal(result.empty, "No lights");
   assert.equal(await status(), "0 of 4 on");
 
