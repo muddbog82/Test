@@ -40,22 +40,44 @@ Fuel is shown as a placeholder. The card does not read `sensor.fuel` and does no
    title: Tanks
    ```
 
-If you replace the card file later, change the resource URL to `/local/rv-tank-card.js?v=2` so the browser loads the new version.
+If you replace the card file later, change the resource URL to `/local/rv-tank-card.js?v=3` so the browser loads the new version.
+
+## Home and the RV location
+
+Default home is **1 Butler Dr, Auburn, NY 13021**, at OpenStreetMap coordinates **42.9697075, -76.5773490**. The default radius is **5 miles**. The default RV location entity is **`device_tracker.rv`**. That entity must publish `latitude` and `longitude`. If the dashboard map uses a different tracker or `person` entity, change the location entity. Do not edit the card or package files for that.
+
+Change these in Home Assistant under the helpers created by the package, or open **Home** on the tank card:
+
+- `input_text.tank_home_address`
+- `input_number.tank_home_latitude`
+- `input_number.tank_home_longitude`
+- `input_number.tank_home_radius_miles`
+- `input_text.tank_location_entity`
+
+Saving a new address on the card, while leaving the coordinates unchanged, looks the address up and stores the new coordinates. If the lookup fails, the previous coordinates stay in place. Entering coordinates saves them directly. The same helpers can be edited in Home Assistant without using the card. Address lookup from Home Assistant uses `script.rv_tank_apply_home`.
+
+Within the radius, including exactly the radius, tank reading defaults to off. Arriving home turns reading off. **Reading on** still works near home, and a manual or scheduled read can run after that. Leaving the radius restores the reading setting last used away from home.
+
+If the RV location is missing or has no coordinates, the card says **Location unknown** and Home Assistant does not pulse the tank drives.
+
+Distance is calculated in miles from the saved home coordinates and the RV coordinates. It does not use the Home Assistant home zone.
 
 ## What the card shows
 
 - Small text at the top with the last reading time.
 - Five tank gauges labeled Fresh, Black 1, Black 2, Grey 1, and Grey 2.
 - A Fuel gauge in the same style, labeled Fuel, marked Placeholder and Not a live level.
-- **Read now**, which asks Home Assistant to cycle every tank.
-- **Reading on / Reading off**. Off stays off until turned back on. While off, automatic and manual pulses do not run.
+- A short line under the last reading with the distance from home, or **Location unknown**.
+- **Read now**, which asks Home Assistant to cycle every tank. It stays disabled while the RV location is unknown.
+- **Reading on / Reading off**. Off stays off until turned back on. While off, automatic and manual pulses do not run. Near home, reading defaults to off, and it can still be turned on by hand.
+- **Home**, where the home address, coordinates, radius, and RV location entity can be changed.
 - **Calibration**, where empty and full driven voltages can be saved later.
 
 Before calibration, each tank gauge shows a dash, **Uncalibrated**, and **No driven reading**. The card does not treat the live idle sensor voltage as a fill level. The Fuel gauge always shows a dash, **Placeholder**, and **Not a live level**.
 
 ## How a read works
 
-Automatic reads run at 9:00 AM, 12:00 PM, 3:00 PM, 6:00 PM, and 9:00 PM. None run overnight.
+Automatic reads run at 9:00 AM, 12:00 PM, 3:00 PM, 6:00 PM, and 9:00 PM. None run overnight. They also do not run while reading is off, or while the RV location is unknown.
 
 For each tank, `script.rv_tank_read_all`:
 
@@ -95,4 +117,4 @@ Leave a field blank to keep that tank uncalibrated. Do not enter the idle 3.14 V
 
 ## Preview without hardware
 
-Open `rv-tanks/demo/index.html` in a browser. The preview uses the current idle voltages, shows the uncalibrated tank gauges, and shows Fuel as a placeholder even if `sensor.fuel` is present.
+Open `rv-tanks/demo/index.html` in a browser. The preview uses the current idle voltages, places the RV away from the default home, shows the uncalibrated tank gauges, and shows Fuel as a placeholder even if `sensor.fuel` is present.

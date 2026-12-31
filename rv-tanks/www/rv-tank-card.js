@@ -3,6 +3,7 @@
  * type: custom:rv-tank-card
  *
  * Home Assistant owns tank drive pulses. This card never turns a drive switch on.
+ * Home address, coordinates, radius, and the RV location entity are helpers.
  */
 (() => {
   const CARD = "rv-tank-card";
@@ -12,6 +13,18 @@
     enabled: "input_boolean.tank_reading_enabled",
     last_reading: "input_datetime.tank_last_reading",
     read_script: "script.rv_tank_read_all",
+    home_script: "script.rv_tank_apply_home",
+    home_address: "input_text.tank_home_address",
+    home_latitude: "input_number.tank_home_latitude",
+    home_longitude: "input_number.tank_home_longitude",
+    home_radius: "input_number.tank_home_radius_miles",
+    location_entity: "input_text.tank_location_entity",
+    home_status: "input_text.tank_home_status",
+    default_location: "device_tracker.rv",
+    default_address: "1 Butler Dr, Auburn, NY 13021",
+    default_latitude: 42.9697075,
+    default_longitude: -76.5773490,
+    default_radius: 5,
     tanks: [
       { name: "Fresh", sensor: "sensor.fresh_water_tank", sample: "input_text.tank_sample_fresh", empty: "input_text.tank_cal_fresh_empty", full: "input_text.tank_cal_fresh_full", kind: "fresh" },
       { name: "Black 1", sensor: "sensor.black_tank_1", sample: "input_text.tank_sample_black_1", empty: "input_text.tank_cal_black_1_empty", full: "input_text.tank_cal_black_1_full", kind: "waste" },
@@ -29,6 +42,14 @@
     if (!s || s === "unknown" || s === "unavailable" || s === "none") return null;
     const n = Number(s);
     return Number.isFinite(n) ? n : null;
+  };
+
+  const milesBetween = (lat1, lon1, lat2, lon2) => {
+    const rad = (d) => d * Math.PI / 180;
+    const dLat = rad(lat2 - lat1);
+    const dLon = rad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 3958.7613 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   };
 
   const STYLE = `
@@ -59,6 +80,8 @@ button:disabled { cursor:default; opacity:.45; }
 .head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
 .title { margin:0; font-size:20px; font-weight:500; letter-spacing:.01em; color:var(--text); }
 .when { margin:3px 0 0; font-size:11px; color:var(--muted); }
+.place { margin:2px 0 0; font-size:11px; color:var(--muted); }
+.place.unknown { color:var(--warn); }
 .status { font-size:12px; color:var(--muted); text-align:right; max-width:46%; }
 .status.busy { color:var(--accent); }
 .status.off { color:var(--muted); }
@@ -84,9 +107,13 @@ button:disabled { cursor:default; opacity:.45; }
 .cal-grid { display:grid; gap:8px; margin-top:8px; }
 .cal-row { display:grid; grid-template-columns:72px 1fr 1fr auto; gap:6px; align-items:center; }
 .cal-row label { font-size:12px; color:var(--text); }
-.cal-row input { width:100%; background:#111; color:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 7px; font:inherit; font-size:12px; }
-.cal-row .save { font-size:12px; color:var(--accent); padding:6px; }
+.cal-row input, .home-grid input { width:100%; background:#111; color:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 7px; font:inherit; font-size:12px; }
+.cal-row .save, .home-save { font-size:12px; color:var(--accent); padding:6px; }
 .hint { margin:6px 0 0; font-size:11px; color:var(--muted); }
+.home-grid { display:grid; gap:8px; margin-top:8px; }
+.home-grid label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+.home-pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.home-actions { display:flex; justify-content:flex-end; }
 `;
 
   const polar = (pct) => {
@@ -102,6 +129,7 @@ button:disabled { cursor:default; opacity:.45; }
       this._config = null;
       this._hass = null;
       this._calOpen = false;
+      this._homeOpen = false;
       this.attachShadow({ mode: "open" });
     }
 
@@ -113,6 +141,13 @@ button:disabled { cursor:default; opacity:.45; }
         enabled: config.enabled || DEFAULTS.enabled,
         last_reading: config.last_reading || DEFAULTS.last_reading,
         read_script: config.read_script || DEFAULTS.read_script,
+        home_script: config.home_script || DEFAULTS.home_script,
+        home_address: config.home_address || DEFAULTS.home_address,
+        home_latitude: config.home_latitude || DEFAULTS.home_latitude,
+        home_longitude: config.home_longitude || DEFAULTS.home_longitude,
+        home_radius: config.home_radius || DEFAULTS.home_radius,
+        location_entity: config.location_entity || DEFAULTS.location_entity,
+        home_status: config.home_status || DEFAULTS.home_status,
         tanks: tanks.map((t, i) => ({ ...DEFAULTS.tanks[i], ...t })),
         fuel: { ...DEFAULTS.fuel, ...(config.fuel && typeof config.fuel === "object" ? config.fuel : {}) },
       };
@@ -127,7 +162,7 @@ button:disabled { cursor:default; opacity:.45; }
     }
 
     getCardSize() {
-      return 7;
+      return 8;
     }
 
     static getStubConfig() {
@@ -154,6 +189,41 @@ button:disabled { cursor:default; opacity:.45; }
 
     _packageReady() {
       return Boolean(this._state(this._config.enabled) && this._state(this._config.read_script));
+    }
+
+    _home() {
+      const address = this._val(this._config.home_address);
+      const lat = num(this._val(this._config.home_latitude));
+      const lon = num(this._val(this._config.home_longitude));
+      const radius = num(this._val(this._config.home_radius));
+      const tracker = String(this._val(this._config.location_entity) || DEFAULTS.default_location).trim();
+      return {
+        address: address && address !== "unknown" && address !== "unavailable" ? address : DEFAULTS.default_address,
+        lat: lat ?? DEFAULTS.default_latitude,
+        lon: lon ?? DEFAULTS.default_longitude,
+        radius: radius ?? DEFAULTS.default_radius,
+        tracker,
+        status: this._val(this._config.home_status) || "",
+      };
+    }
+
+    _place() {
+      const home = this._home();
+      const tracker = this._state(home.tracker);
+      const lat = num(tracker?.attributes?.latitude);
+      const lon = num(tracker?.attributes?.longitude);
+      if (lat === null || lon === null) {
+        return { known: false, near: false, miles: null, label: "Location unknown" };
+      }
+      const miles = milesBetween(lat, lon, home.lat, home.lon);
+      const near = miles <= home.radius;
+      const shown = miles < 10 ? miles.toFixed(1) : miles.toFixed(0);
+      return {
+        known: true,
+        near,
+        miles,
+        label: near ? `Near home · ${shown} mi` : `${shown} mi from home`,
+      };
     }
 
     _when() {
@@ -239,19 +309,57 @@ button:disabled { cursor:default; opacity:.45; }
       }).join("");
     }
 
+    _homeForm() {
+      const home = this._home();
+      return `
+        <div class="home-grid" id="home-form">
+          <label>Home address
+            <input id="home-address" value="${esc(home.address)}" autocomplete="street-address">
+          </label>
+          <div class="home-pair">
+            <label>Latitude
+              <input id="home-lat" inputmode="decimal" value="${esc(home.lat)}">
+            </label>
+            <label>Longitude
+              <input id="home-lon" inputmode="decimal" value="${esc(home.lon)}">
+            </label>
+          </div>
+          <div class="home-pair">
+            <label>Radius (miles)
+              <input id="home-radius" inputmode="decimal" value="${esc(home.radius)}">
+            </label>
+            <label>RV location entity
+              <input id="home-tracker" value="${esc(home.tracker)}">
+            </label>
+          </div>
+          <div class="home-actions">
+            <button class="home-save" id="home-save" type="button">Save home</button>
+          </div>
+          <p class="hint" id="home-status">${esc(home.status || "Change the address, coordinates, or radius here, or in Home Assistant helpers. Saving an address with unchanged coordinates looks the address up.")}</p>
+        </div>`;
+    }
+
     _render() {
       if (!this._config) return;
       const enabled = this._enabled();
       const busy = this._busy();
       const ready = this._packageReady();
+      const place = this._place();
       const tanks = this._config.tanks.map((t) => this._tank(t));
       const anyCal = tanks.some((t) => t.calibrated);
-      const status = !enabled ? "Reading off" : busy ? "Reading tanks…" : !ready ? "Package not loaded" : anyCal ? "Reading on" : "Waiting for calibration";
-      const note = !enabled
-        ? "Tank reading is off. Automatic and manual pulses stay off until you turn reading back on."
-        : !anyCal
-          ? "Tank gauges stay uncalibrated until each tank has a driven empty voltage and a driven full voltage. Idle readings around 3.14 V and 4.97 V are not levels. Fuel is a placeholder, not a live level."
-          : "Each tank gauge is 0% empty to 100% full from the last driven sample.";
+      const canRead = enabled && !busy && ready && place.known;
+      let status = !enabled ? "Reading off" : !place.known ? "Location unknown" : busy ? "Reading tanks…" : !ready ? "Package not loaded" : anyCal ? "Reading on" : "Waiting for calibration";
+      const note = !place.known
+        ? "RV location is unknown, so tank drives will not pulse. Set the RV location entity under Home, or in Home Assistant."
+        : !enabled && place.near
+          ? "The RV is within the home radius, so tank reading defaults to off. Turn Reading on to take a reading here."
+          : !enabled
+            ? "Tank reading is off. Automatic and manual pulses stay off until you turn reading back on."
+            : place.near
+              ? "Reading is on near home. Automatic and manual reads can pulse the tanks until you turn reading off."
+              : !anyCal
+                ? "Tank gauges stay uncalibrated until each tank has a driven empty voltage and a driven full voltage. Idle readings around 3.14 V and 4.97 V are not levels. Fuel is a placeholder, not a live level."
+                : "Each tank gauge is 0% empty to 100% full from the last driven sample.";
 
       this.shadowRoot.innerHTML = `
         <style>${STYLE}</style>
@@ -260,15 +368,20 @@ button:disabled { cursor:default; opacity:.45; }
             <div>
               <h2 class="title">${esc(this._config.title)}</h2>
               <p class="when" id="when">${esc(this._when())}</p>
+              <p class="place ${place.known ? "" : "unknown"}" id="place">${esc(place.label)}</p>
             </div>
             <div class="status ${busy ? "busy" : ""} ${enabled ? "" : "off"}" id="status">${esc(status)}</div>
           </div>
           <div class="gauges">${this._config.tanks.map((t) => this._gauge(t)).join("")}${this._fuelGauge()}</div>
           <p class="note" id="note">${esc(note)}</p>
           <div class="controls">
-            <button class="btn primary" id="read" ${!enabled || busy || !ready ? "disabled" : ""}>Read now</button>
+            <button class="btn primary" id="read" ${canRead ? "" : "disabled"}>Read now</button>
             <button class="btn ${enabled ? "on" : ""}" id="power" ${!ready ? "disabled" : ""}>${enabled ? "Reading on" : "Reading off"}</button>
           </div>
+          <details class="cal home" ${this._homeOpen ? "open" : ""}>
+            <summary>Home</summary>
+            ${this._homeForm()}
+          </details>
           <details class="cal" ${this._calOpen ? "open" : ""}>
             <summary>Calibration</summary>
             <div class="cal-grid">${this._calRows()}</div>
@@ -276,23 +389,29 @@ button:disabled { cursor:default; opacity:.45; }
           </details>
         </div>`;
 
-      const details = this.shadowRoot.querySelector("details.cal");
+      const homeDetails = this.shadowRoot.querySelector("details.home");
+      homeDetails?.addEventListener("toggle", () => { this._homeOpen = homeDetails.open; });
+      const details = this.shadowRoot.querySelector("details.cal:not(.home)");
       details?.addEventListener("toggle", () => { this._calOpen = details.open; });
       this.shadowRoot.getElementById("read")?.addEventListener("click", () => this._read());
       this.shadowRoot.getElementById("power")?.addEventListener("click", () => this._toggle());
+      this.shadowRoot.getElementById("home-save")?.addEventListener("click", () => this._saveHome());
       this.shadowRoot.querySelectorAll("[data-save]").forEach((btn) => {
         btn.addEventListener("click", () => this._save(btn.closest(".cal-row")));
       });
-      this.shadowRoot.querySelectorAll(".cal-row input").forEach((input) => {
+      this.shadowRoot.querySelectorAll(".cal-row input, .home-grid input").forEach((input) => {
         input.addEventListener("keydown", (ev) => {
-          if (ev.key === "Enter") this._save(input.closest(".cal-row"));
+          if (ev.key === "Enter" && input.closest(".cal-row")) this._save(input.closest(".cal-row"));
+          if (ev.key === "Enter" && input.closest("#home-form")) this._saveHome();
         });
-        input.addEventListener("blur", () => this._render());
+        input.addEventListener("blur", () => {
+          if (input.closest(".cal-row")) this._render();
+        });
       });
     }
 
     async _read() {
-      if (!this._hass || !this._enabled() || this._busy() || !this._packageReady()) return;
+      if (!this._hass || !this._enabled() || this._busy() || !this._packageReady() || !this._place().known) return;
       await this._hass.callService("script", "turn_on", { entity_id: this._config.read_script });
     }
 
@@ -310,6 +429,30 @@ button:disabled { cursor:default; opacity:.45; }
       const full = row.querySelector("[data-full]")?.value.trim() ?? "";
       if (emptyId) await this._hass.callService("input_text", "set_value", { entity_id: emptyId, value: empty });
       if (fullId) await this._hass.callService("input_text", "set_value", { entity_id: fullId, value: full });
+    }
+
+    async _saveHome() {
+      if (!this._hass) return;
+      const root = this.shadowRoot;
+      const address = root.getElementById("home-address")?.value.trim() ?? "";
+      const lat = num(root.getElementById("home-lat")?.value);
+      const lon = num(root.getElementById("home-lon")?.value);
+      const radius = num(root.getElementById("home-radius")?.value);
+      const tracker = root.getElementById("home-tracker")?.value.trim() ?? "";
+      const saved = this._home();
+      const coordsChanged = lat !== null && lon !== null && (Math.abs(lat - saved.lat) > 1e-7 || Math.abs(lon - saved.lon) > 1e-7);
+      const data = {
+        entity_id: this._config.home_script,
+        address,
+        radius,
+        location_entity: tracker,
+        geocode: Boolean(address) && !coordsChanged && address !== saved.address,
+      };
+      if (coordsChanged || (!data.geocode && lat !== null && lon !== null)) {
+        data.latitude = lat;
+        data.longitude = lon;
+      }
+      await this._hass.callService("script", "turn_on", data);
     }
   }
 

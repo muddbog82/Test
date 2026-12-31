@@ -6,6 +6,10 @@ title: Tanks
 # enabled: input_boolean.tank_reading_enabled
 # last_reading: input_datetime.tank_last_reading
 # read_script: script.rv_tank_read_all
+# Home address, coordinates, radius, and the RV location entity are Home Assistant
+# helpers. Defaults: 1 Butler Dr, Auburn, NY 13021, 5 miles, device_tracker.rv.
+# home_script: script.rv_tank_apply_home
+# location_entity: input_text.tank_location_entity
 # tanks:
 #   - name: Fresh
 #     sensor: sensor.fresh_water_tank
