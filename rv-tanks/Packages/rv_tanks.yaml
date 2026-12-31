@@ -1,0 +1,704 @@
+# RV tank reading package for Home Assistant.
+# Copy to /homeassistant/Packages/rv_tanks.yaml
+#
+# main_board publishes the tank sensors. motion_tank_board owns the drive relays.
+# Home Assistant owns the pulse: one tank at a time, settle, sample, then the
+# drive is turned off. The Lovelace card never toggles a drive switch.
+#
+# Idle sensor voltages (about 3.14 V waste, 4.97 V fresh) are not tank levels.
+# Calibration starts blank. Do not fill empty/full volts until a driven empty
+# reading and a driven full reading have been captured for that tank.
+#
+# Home default: 1 Butler Dr, Auburn, NY 13021
+# OpenStreetMap building coordinates: 42.9697075, -76.5773490
+# Within the home radius, tank reading defaults to off. A manual Reading on
+# still allows a pulse. Unknown RV location never pulses.
+
+input_boolean:
+  tank_reading_enabled:
+    name: Tank reading
+    icon: mdi:gauge
+    initial: false
+  tank_reading_away_enabled:
+    name: Tank reading away from home
+    icon: mdi:rv-truck
+    initial: true
+  tank_was_near_home:
+    name: Tank RV was near home
+    icon: mdi:home-map-marker
+    initial: false
+
+input_datetime:
+  tank_last_reading:
+    name: Tank last reading
+    has_date: true
+    has_time: true
+    icon: mdi:clock-outline
+
+input_number:
+  tank_settle_ms:
+    name: Tank settle time
+    icon: mdi:timer-outline
+    min: 100
+    max: 2000
+    step: 50
+    unit_of_measurement: ms
+    mode: box
+    initial: 500
+  tank_home_latitude:
+    name: Tank home latitude
+    icon: mdi:latitude
+    min: -90
+    max: 90
+    step: 0.0000001
+    mode: box
+    initial: 42.9697075
+  tank_home_longitude:
+    name: Tank home longitude
+    icon: mdi:longitude
+    min: -180
+    max: 180
+    step: 0.0000001
+    mode: box
+    initial: -76.5773490
+  tank_home_radius_miles:
+    name: Tank home radius
+    icon: mdi:map-marker-radius
+    min: 0.1
+    max: 100
+    step: 0.1
+    unit_of_measurement: mi
+    mode: box
+    initial: 5
+
+input_text:
+  tank_home_address:
+    name: Tank home address
+    icon: mdi:home
+    max: 255
+    initial: "1 Butler Dr, Auburn, NY 13021"
+  tank_location_entity:
+    name: Tank RV location entity
+    icon: mdi:crosshairs-gps
+    max: 64
+    initial: device_tracker.rv
+  tank_home_status:
+    name: Tank home status
+    icon: mdi:map-marker-check
+    max: 255
+    initial: "Home set to 1 Butler Dr, Auburn, NY 13021"
+  tank_sample_fresh:
+    name: Fresh driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_black_1:
+    name: Black 1 driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_black_2:
+    name: Black 2 driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_grey_1:
+    name: Grey 1 driven sample
+    max: 16
+    icon: mdi:water
+  tank_sample_grey_2:
+    name: Grey 2 driven sample
+    max: 16
+    icon: mdi:water
+  tank_cal_fresh_empty:
+    name: Fresh empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_fresh_full:
+    name: Fresh full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_1_empty:
+    name: Black 1 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_1_full:
+    name: Black 1 full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_2_empty:
+    name: Black 2 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_black_2_full:
+    name: Black 2 full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_1_empty:
+    name: Grey 1 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_1_full:
+    name: Grey 1 full volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_2_empty:
+    name: Grey 2 empty volts
+    max: 16
+    icon: mdi:tune
+  tank_cal_grey_2_full:
+    name: Grey 2 full volts
+    max: 16
+    icon: mdi:tune
+
+rest_command:
+  tank_geocode_home:
+    url: "https://nominatim.openstreetmap.org/search?format=json&limit=1&q={{ address | urlencode }}"
+    method: GET
+    headers:
+      User-Agent: "RVTankCard/1.0 (Home Assistant tank reading)"
+      Accept: application/json
+
+template:
+  - sensor:
+      - name: Fresh water tank level
+        unique_id: rv_fresh_water_tank_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_fresh') %}
+          {% set empty = states('input_text.tank_cal_fresh_empty') %}
+          {% set full = states('input_text.tank_cal_fresh_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_fresh') | float %}
+          {% set empty = states('input_text.tank_cal_fresh_empty') | float %}
+          {% set full = states('input_text.tank_cal_fresh_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Black tank 1 level
+        unique_id: rv_black_tank_1_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_black_1') %}
+          {% set empty = states('input_text.tank_cal_black_1_empty') %}
+          {% set full = states('input_text.tank_cal_black_1_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_black_1') | float %}
+          {% set empty = states('input_text.tank_cal_black_1_empty') | float %}
+          {% set full = states('input_text.tank_cal_black_1_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Black tank 2 level
+        unique_id: rv_black_tank_2_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_black_2') %}
+          {% set empty = states('input_text.tank_cal_black_2_empty') %}
+          {% set full = states('input_text.tank_cal_black_2_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_black_2') | float %}
+          {% set empty = states('input_text.tank_cal_black_2_empty') | float %}
+          {% set full = states('input_text.tank_cal_black_2_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Grey tank 1 level
+        unique_id: rv_grey_tank_1_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_grey_1') %}
+          {% set empty = states('input_text.tank_cal_grey_1_empty') %}
+          {% set full = states('input_text.tank_cal_grey_1_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_grey_1') | float %}
+          {% set empty = states('input_text.tank_cal_grey_1_empty') | float %}
+          {% set full = states('input_text.tank_cal_grey_1_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Grey tank 2 level
+        unique_id: rv_grey_tank_2_level
+        unit_of_measurement: "%"
+        icon: mdi:water
+        availability: >
+          {% set sample = states('input_text.tank_sample_grey_2') %}
+          {% set empty = states('input_text.tank_cal_grey_2_empty') %}
+          {% set full = states('input_text.tank_cal_grey_2_full') %}
+          {{ is_number(sample) and is_number(empty) and is_number(full) and empty | float != full | float }}
+        state: >
+          {% set sample = states('input_text.tank_sample_grey_2') | float %}
+          {% set empty = states('input_text.tank_cal_grey_2_empty') | float %}
+          {% set full = states('input_text.tank_cal_grey_2_full') | float %}
+          {{ [[(((sample - empty) / (full - empty)) * 100) | round(0), 0] | max, 100] | min }}
+      - name: Tank home distance
+        unique_id: rv_tank_home_distance
+        unit_of_measurement: mi
+        icon: mdi:map-marker-distance
+        availability: >
+          {% set tracker = states('input_text.tank_location_entity') | trim %}
+          {% set lat1 = state_attr(tracker, 'latitude') %}
+          {% set lon1 = state_attr(tracker, 'longitude') %}
+          {% set lat2 = states('input_number.tank_home_latitude') %}
+          {% set lon2 = states('input_number.tank_home_longitude') %}
+          {{ tracker != '' and is_number(lat1) and is_number(lon1) and is_number(lat2) and is_number(lon2) }}
+        state: >
+          {% set tracker = states('input_text.tank_location_entity') | trim %}
+          {% set lat1 = state_attr(tracker, 'latitude') | float %}
+          {% set lon1 = state_attr(tracker, 'longitude') | float %}
+          {% set lat2 = states('input_number.tank_home_latitude') | float %}
+          {% set lon2 = states('input_number.tank_home_longitude') | float %}
+          {% set rlat1 = lat1 * pi / 180 %}
+          {% set rlat2 = lat2 * pi / 180 %}
+          {% set dlat = (lat2 - lat1) * pi / 180 %}
+          {% set dlon = (lon2 - lon1) * pi / 180 %}
+          {% set a = (sin(dlat / 2) ** 2) + cos(rlat1) * cos(rlat2) * (sin(dlon / 2) ** 2) %}
+          {% set c = 2 * atan2(sqrt(a), sqrt(1 - a)) %}
+          {{ (3958.7613 * c) | round(2) }}
+  - binary_sensor:
+      - name: Tank location known
+        unique_id: rv_tank_location_known
+        icon: mdi:crosshairs-gps
+        state: >
+          {{ is_number(states('sensor.tank_home_distance')) }}
+      - name: Tank near home
+        unique_id: rv_tank_near_home
+        icon: mdi:home-map-marker
+        state: >
+          {% set dist = states('sensor.tank_home_distance') %}
+          {% set radius = states('input_number.tank_home_radius_miles') %}
+          {{ is_number(dist) and is_number(radius) and dist | float <= radius | float }}
+
+script:
+  rv_tank_drives_off:
+    alias: Turn off every tank drive
+    icon: mdi:power-plug-off
+    mode: queued
+    sequence:
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id:
+            - switch.tank_drive_fresh
+            - switch.tank_drive_black_1
+            - switch.tank_drive_black_2
+            - switch.tank_drive_grey_1
+            - switch.tank_drive_grey_2
+
+  rv_tank_apply_home:
+    alias: Save tank home location
+    icon: mdi:home-edit
+    mode: single
+    fields:
+      address:
+        description: Home address to geocode when coordinates are left blank
+      latitude:
+        description: Home latitude
+      longitude:
+        description: Home longitude
+      radius:
+        description: Home radius in miles
+      location_entity:
+        description: RV location entity with latitude and longitude
+      geocode:
+        description: Look up the address when true
+    sequence:
+      - if:
+          - condition: template
+            value_template: "{{ location_entity is defined and location_entity | trim != '' }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.tank_location_entity
+            data:
+              value: "{{ location_entity | trim }}"
+      - if:
+          - condition: template
+            value_template: "{{ radius is defined and is_number(radius) }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.tank_home_radius_miles
+            data:
+              value: "{{ radius | float }}"
+      - if:
+          - condition: template
+            value_template: "{{ address is defined and address | trim != '' }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.tank_home_address
+            data:
+              value: "{{ address | trim }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ latitude is defined and longitude is defined and is_number(latitude) and is_number(longitude) }}"
+            sequence:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.tank_home_latitude
+                data:
+                  value: "{{ latitude | float }}"
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.tank_home_longitude
+                data:
+                  value: "{{ longitude | float }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.tank_home_status
+                data:
+                  value: "Home coordinates saved"
+          - conditions:
+              - condition: template
+                value_template: "{{ geocode | default(false) and address is defined and address | trim != '' }}"
+            sequence:
+              - action: rest_command.tank_geocode_home
+                continue_on_error: true
+                data:
+                  address: "{{ address | trim }}"
+                response_variable: geo
+              - variables:
+                  hits: >-
+                    {% if geo is defined and geo.content is sequence and geo.content is not string and geo.content is not mapping %}
+                      {{ geo.content }}
+                    {% elif geo is defined and geo.content is string and geo.content | trim != '' %}
+                      {{ geo.content | from_json }}
+                    {% else %}
+                      {{ [] }}
+                    {% endif %}
+              - if:
+                  - condition: template
+                    value_template: "{{ hits is sequence and hits is not string and hits | count > 0 and is_number(hits[0].lat) and is_number(hits[0].lon) }}"
+                then:
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.tank_home_latitude
+                    data:
+                      value: "{{ hits[0].lat | float }}"
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.tank_home_longitude
+                    data:
+                      value: "{{ hits[0].lon | float }}"
+                  - action: input_text.set_value
+                    target:
+                      entity_id: input_text.tank_home_status
+                    data:
+                      value: "Geocoded {{ hits[0].display_name | default(address) }}"
+                else:
+                  - action: input_text.set_value
+                    target:
+                      entity_id: input_text.tank_home_status
+                    data:
+                      value: "Address lookup failed. Previous home coordinates were kept."
+        default:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.tank_home_status
+            data:
+              value: "Home settings saved"
+
+  rv_tank_read_all:
+    alias: Read all RV tanks
+    icon: mdi:gauge
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: input_boolean.tank_reading_enabled
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.tank_location_known
+        state: "on"
+      - action: script.rv_tank_drives_off
+      - variables:
+          tanks:
+            - drive: switch.tank_drive_fresh
+              sensor: sensor.fresh_water_tank
+              sample: input_text.tank_sample_fresh
+            - drive: switch.tank_drive_black_1
+              sensor: sensor.black_tank_1
+              sample: input_text.tank_sample_black_1
+            - drive: switch.tank_drive_black_2
+              sensor: sensor.black_tank_2
+              sample: input_text.tank_sample_black_2
+            - drive: switch.tank_drive_grey_1
+              sensor: sensor.grey_tank_1
+              sample: input_text.tank_sample_grey_1
+            - drive: switch.tank_drive_grey_2
+              sensor: sensor.grey_tank_2
+              sample: input_text.tank_sample_grey_2
+      - repeat:
+          for_each: "{{ tanks }}"
+          sequence:
+            - condition: state
+              entity_id: input_boolean.tank_reading_enabled
+              state: "on"
+            - condition: state
+              entity_id: binary_sensor.tank_location_known
+              state: "on"
+            - action: script.rv_tank_drives_off
+            - action: switch.turn_on
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.drive }}"
+            - delay:
+                milliseconds: "{{ states('input_number.tank_settle_ms') | int(500) }}"
+            - action: homeassistant.update_entity
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.sensor }}"
+            - delay:
+                milliseconds: 150
+            - variables:
+                reading: "{{ states(repeat.item.sensor) }}"
+            - action: switch.turn_off
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.drive }}"
+            - if:
+                - condition: template
+                  value_template: "{{ is_number(reading) }}"
+              then:
+                - action: input_text.set_value
+                  target:
+                    entity_id: "{{ repeat.item.sample }}"
+                  data:
+                    value: "{{ reading }}"
+      - action: script.rv_tank_drives_off
+      - if:
+          - condition: state
+            entity_id: input_boolean.tank_reading_enabled
+            state: "on"
+          - condition: state
+            entity_id: binary_sensor.tank_location_known
+            state: "on"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.tank_last_reading
+            data:
+              datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+
+automation:
+  - id: rv_tank_auto_read
+    alias: RV tanks automatic read
+    description: Read every tank at 9 AM, noon, 3 PM, 6 PM, and 9 PM. No overnight reads.
+    mode: single
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+      - trigger: time
+        at: "12:00:00"
+      - trigger: time
+        at: "15:00:00"
+      - trigger: time
+        at: "18:00:00"
+      - trigger: time
+        at: "21:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.tank_reading_enabled
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.tank_location_known
+        state: "on"
+    actions:
+      - action: script.rv_tank_read_all
+
+  - id: rv_tank_reading_disabled
+    alias: RV tanks stop when reading is off
+    description: Stop any pulse in progress and turn every drive off. Stays off until turned back on.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.tank_reading_enabled
+        to: "off"
+    actions:
+      - action: script.turn_off
+        continue_on_error: true
+        target:
+          entity_id: script.rv_tank_read_all
+      - action: script.rv_tank_drives_off
+
+  - id: rv_tank_location_unknown
+    alias: RV tanks stop when location is unknown
+    description: Unknown RV location never pulses the tank drives.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.tank_location_known
+        to: "off"
+      - trigger: state
+        entity_id: binary_sensor.tank_location_known
+        to: unavailable
+      - trigger: state
+        entity_id: binary_sensor.tank_location_known
+        to: unknown
+    actions:
+      - action: script.turn_off
+        continue_on_error: true
+        target:
+          entity_id: script.rv_tank_read_all
+      - action: script.rv_tank_drives_off
+
+  - id: rv_tank_home_default
+    alias: RV tanks default off near home
+    description: Entering the home radius turns tank reading off. Leaving restores the away setting. A manual Reading on near home is left alone until the RV arrives again.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.tank_near_home
+      - trigger: state
+        entity_id: binary_sensor.tank_location_known
+        to: "on"
+      - trigger: homeassistant
+        event: start
+      - trigger: state
+        entity_id:
+          - input_number.tank_home_latitude
+          - input_number.tank_home_longitude
+          - input_number.tank_home_radius_miles
+          - input_text.tank_location_entity
+    actions:
+      - delay: "00:00:02"
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.tank_location_known
+                state: "on"
+              - condition: state
+                entity_id: binary_sensor.tank_near_home
+                state: "on"
+              - condition: state
+                entity_id: input_boolean.tank_was_near_home
+                state: "off"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.tank_was_near_home
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.tank_reading_enabled
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.tank_location_known
+                state: "on"
+              - condition: state
+                entity_id: binary_sensor.tank_near_home
+                state: "off"
+              - condition: state
+                entity_id: input_boolean.tank_was_near_home
+                state: "on"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.tank_was_near_home
+              - if:
+                  - condition: state
+                    entity_id: input_boolean.tank_reading_away_enabled
+                    state: "on"
+                then:
+                  - action: input_boolean.turn_on
+                    target:
+                      entity_id: input_boolean.tank_reading_enabled
+                else:
+                  - action: input_boolean.turn_off
+                    target:
+                      entity_id: input_boolean.tank_reading_enabled
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.tank_location_known
+                state: "on"
+              - condition: state
+                entity_id: binary_sensor.tank_near_home
+                state: "off"
+              - condition: state
+                entity_id: input_boolean.tank_was_near_home
+                state: "off"
+            sequence:
+              - if:
+                  - condition: state
+                    entity_id: input_boolean.tank_reading_away_enabled
+                    state: "on"
+                then:
+                  - action: input_boolean.turn_on
+                    target:
+                      entity_id: input_boolean.tank_reading_enabled
+                else:
+                  - action: input_boolean.turn_off
+                    target:
+                      entity_id: input_boolean.tank_reading_enabled
+
+  - id: rv_tank_remember_away
+    alias: RV tanks remember away reading setting
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.tank_reading_enabled
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.tank_location_known
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.tank_near_home
+        state: "off"
+    actions:
+      - if:
+          - condition: state
+            entity_id: input_boolean.tank_reading_enabled
+            state: "on"
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.tank_reading_away_enabled
+        else:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.tank_reading_away_enabled
+
+  - id: rv_tank_drive_watchdog
+    alias: RV tank drive watchdog
+    description: A drive left on for 5 seconds is turned off.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - switch.tank_drive_fresh
+          - switch.tank_drive_black_1
+          - switch.tank_drive_black_2
+          - switch.tank_drive_grey_1
+          - switch.tank_drive_grey_2
+        to: "on"
+        for: "00:00:05"
+    actions:
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+
+  - id: rv_tank_script_stopped
+    alias: RV tanks drives off when a read ends
+    description: If a read script stops for any reason, every drive is turned off.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: script.rv_tank_read_all
+        to: "off"
+    actions:
+      - action: script.rv_tank_drives_off
+
+  - id: rv_tank_startup_drives_off
+    alias: RV tanks drives off at startup
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: switch.turn_off
+        continue_on_error: true
+        target:
+          entity_id:
+            - switch.tank_drive_fresh
+            - switch.tank_drive_black_1
+            - switch.tank_drive_black_2
+            - switch.tank_drive_grey_1
+            - switch.tank_drive_grey_2
