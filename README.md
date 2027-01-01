@@ -82,9 +82,11 @@ To also send SMS, uncomment the SMS action in `script.generator_alert` and fill 
 
 **Start.** Start is held for 3 seconds. If neither generator leg reaches 100V within 1 minute, Prime is pulsed for 1 second, the controller waits 1 minute, and tries again. After 3 failed attempts it switches to Manual, shows a fault, and sends a critical alert. Prime held for 5 seconds stops the generator.
 
-**Shore backup.** Starts the generator when either shore leg is below 104V or above 132V for 30 seconds. It stops once both legs have been between 108V and 128V for 5 minutes and the generator has run at least 10 minutes.
+**Shore backup.** Starts the generator when either shore leg is below 104V or above 132V for 30 seconds.
 
-**Boondocking.** For lead-acid batteries. When shore power is absent and the battery stays below 11.5V for 2 minutes, the generator runs for 90 minutes. A further battery start waits at least 30 minutes after the last stop. 11.5V is a deep discharge for lead-acid, so consider raising it on the card.
+**Shore power returning.** When both shore legs stay between 108V and 128V for 1 minute, any automatic run stops: shore backup, boondocking, and the hot-weather charge. The 1 minute starts again if either leg leaves that range. A voltage between 104V and 108V, or between 128V and 132V, is neither a fault nor a restore, so the generator keeps running. A manual run is left running; stop it yourself, or switch to an automatic mode if you want shore power to stop it.
+
+**Boondocking.** For lead-acid batteries. When shore power is absent and the battery stays below 11.5V for 2 minutes, the generator runs for 90 minutes. A further battery start waits at least 30 minutes after the last stop. If shore power returns and stays healthy for 1 minute, the charge stops early. 11.5V is a deep discharge for lead-acid, so consider raising it on the card.
 
 **Hot weather boondocking.** In Boondocking mode with overnight quiet hours enabled, if it is 85°F or warmer outside, the generator starts 2 hours before the overnight session and runs until 2 minutes before it begins. The afternoon session never triggers this charge. The temperature comes from `weather.forecast_home` by default, and you can point it at another `weather` or temperature `sensor` entity under **Thresholds and settings**.
 
@@ -92,6 +94,7 @@ To also send SMS, uncomment the SMS action in `script.generator_alert` and fill 
 - If the afternoon session falls inside this window, the charge stops for that session and resumes afterward if at least 15 minutes remain. This pause happens even when **Let a running generator finish** is on.
 - If the condition first becomes true inside that window, the charge still starts as long as at least 15 minutes remain.
 - A normal battery charge that is already running is extended through the window.
+- If shore power returns and stays healthy for 1 minute, the charge stops.
 - If the temperature reading is unavailable, this feature is skipped.
 
 **Quiet hours.** There are two sessions, each with its own toggle and times. Overnight is on by default from 10 PM to 7 AM. Afternoon is off by default and set to 1 PM to 4 PM. During either session, automatic starts are blocked and an automatic run in progress is stopped. Both sessions share **Let a running generator finish**, which allows a run to continue, and **Override quiet hours once**, which allows automatic starts until the current or next session ends. A manual Start always works.

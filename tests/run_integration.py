@@ -28,7 +28,7 @@ FAST = {
     "start_pulse": 0.6, "prime_pulse": 0.2, "stop_pulse": 1.0, "prime_wait": 2, "start_wait": 3,
     "stop_wait": 2, "running_debounce": 0.8, "lost_debounce": 1.5, "one_leg_debounce": 1.5,
     "shore_unsafe_debounce": 1.5, "shore_restored_debounce": 2, "battery_debounce": 1.5,
-    "min_runtime": 4, "battery_cooldown": 8, "stale_after": 8, "unavailable_alert": 3,
+    "battery_cooldown": 8, "stale_after": 8, "unavailable_alert": 3,
     "relay_watchdog": 2.5, "restart_wait": 10,
 }
 
@@ -283,9 +283,58 @@ async def tests(h: HA):
         await h.sim(shore_l2_voltage=95)
         await h.status("Running")
         assert await h.st("input_select.generator_run_reason") == "Shore backup"
-        await h.sim(shore_l2_voltage=120)
-        await h.status("Off", 15)
+        await h.ago("started_at", 5)
+        began = time.monotonic()
+        await h.sim(shore_l1_voltage=120, shore_l2_voltage=120)
+        await h.status("Stopping", 8)
+        await h.status("Off", 8)
+        assert time.monotonic() - began < 12
+        assert "Shore power is back" in await h.st("input_text.generator_message")
         assert await h.st("input_select.generator_mode") == "Shore backup"
+
+    async def shore_restore_needs_both_legs():
+        await h.sim(shore_l1_voltage=120, shore_l2_voltage=120)
+        await h.mode("Shore backup")
+        await h.sim(shore_l2_voltage=95)
+        await h.status("Running")
+        # 130V is inside the fault band's safe side but outside the restore range.
+        await h.sim(shore_l2_voltage=130)
+        await h.stays("binary_sensor.generator_shore_restored", "off", 4)
+        await h.stays("input_select.generator_status", "Running", 1)
+        await h.sim(shore_l2_voltage=120)
+        await asyncio.sleep(1.2)
+        await h.sim(shore_l1_voltage=106)
+        await h.stays("input_select.generator_status", "Running", 3)
+        await h.sim(shore_l1_voltage=120, shore_l2_voltage=120)
+        await h.status("Off", 8)
+
+    async def boondock_stops_when_shore_returns():
+        await h.mode("Boondocking")
+        await h.sim(main_board_battery_voltage=11.3)
+        await h.status("Running")
+        assert await h.st("input_select.generator_run_reason") == "Boondocking"
+        await h.sim(shore_l1_voltage=120, shore_l2_voltage=121, main_board_battery_voltage=12.4)
+        await h.status("Off", 8)
+        assert "Shore power is back" in await h.st("input_text.generator_message")
+
+    async def hot_stops_when_shore_returns():
+        await h.flag("quiet_hours", True)
+        await h.quiet(119 * 60, 600 * 60)
+        await h.sim(temperature=90)
+        await h.mode("Boondocking")
+        await h.status("Running")
+        assert await h.st("input_select.generator_run_reason") == "Hot weather"
+        await h.sim(shore_l1_voltage=119, shore_l2_voltage=120)
+        await h.status("Off", 8)
+        assert "Shore power is back" in await h.st("input_text.generator_message")
+
+    async def manual_keeps_running_on_shore():
+        await h.start()
+        await h.status("Running")
+        assert await h.st("input_select.generator_run_reason") == "Manual"
+        await h.sim(shore_l1_voltage=120, shore_l2_voltage=120)
+        await h.wait("binary_sensor.generator_shore_restored", "on", 8)
+        await h.stays("input_select.generator_status", "Running", 6)
 
     async def boondock():
         await h.mode("Boondocking")
@@ -463,8 +512,10 @@ async def tests(h: HA):
         await h.wait("switch.generator_prime", "off", 1)
 
     for case in (manual, retry, fail_start, fail_stop, cancel, refuse, stale, sensor_lost_mid_start, shore,
-                 boondock, max_runtime, unexpected, one_leg, quiet, quiet_mid_start, finish_in_quiet, hot,
-                 not_hot, hot_extends_charge, afternoon, afternoon_has_no_precharge, hot_pauses_for_afternoon, temperature_sensor, watchdog):
+                 shore_restore_needs_both_legs, boondock_stops_when_shore_returns, hot_stops_when_shore_returns,
+                 manual_keeps_running_on_shore, boondock, max_runtime, unexpected, one_leg, quiet, quiet_mid_start,
+                 finish_in_quiet, hot, not_hot, hot_extends_charge, afternoon, afternoon_has_no_precharge,
+                 hot_pauses_for_afternoon, temperature_sensor, watchdog):
         only = os.environ.get("ONLY")
         if only and case.__name__ not in only.split(","):
             continue

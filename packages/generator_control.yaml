@@ -1119,10 +1119,10 @@ automation:
         {% elif status == 'Running' and is_state('binary_sensor.generator_voltage_lost', 'on') %}lost
         {% elif status == 'Running' and reason in ['Shore backup', 'Boondocking', 'Hot weather'] %}
         {% if runtime >= (g.setting('max_runtime_hours') | float) * 3600 %}stop_max
+        {% elif is_state('binary_sensor.generator_shore_restored', 'on') %}stop_shore
         {% elif phase == 'cutoff' %}stop_hot
         {% elif reason == 'Hot weather' and g.afternoon_blocking() == 'True' %}stop_afternoon
         {% elif is_state('binary_sensor.generator_quiet_blocking', 'on') and is_state('input_boolean.generator_finish_during_quiet', 'off') %}stop_quiet
-        {% elif reason == 'Shore backup' and runtime >= (g.timing('min_runtime') | float) and is_state('binary_sensor.generator_shore_restored', 'on') %}stop_shore
         {% elif reason == 'Boondocking' and phase == 'window' and is_state('binary_sensor.generator_hot_weather', 'on')
            and g.hot_latched() != 'True' %}extend_hot
         {% elif reason == 'Boondocking' and runtime >= (g.setting('charge_minutes') | float) * 60 %}stop_charge
