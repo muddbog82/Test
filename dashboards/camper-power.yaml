@@ -1,0 +1,10 @@
+title: Camper Power
+views:
+  - title: Generator
+    path: generator
+    icon: mdi:engine
+    type: panel
+    cards:
+      - type: custom:generator-control-card
+        title: Camper generator
+        backdrop: true

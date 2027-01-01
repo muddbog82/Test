@@ -1,0 +1,10 @@
+{
+  "domain": "camper_sim",
+  "name": "Camper Simulator",
+  "codeowners": [],
+  "dependencies": [],
+  "documentation": "https://github.com/muddbog82/Test",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "0.1.0"
+}
